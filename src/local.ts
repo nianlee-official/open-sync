@@ -1,3 +1,4 @@
+import {tr} from "./i18n.ts";
 import {Notice,TFile,type Vault} from "obsidian";
 import {parallel} from "./pool.ts";
 import {MAX_FILE} from "./blocks.ts";
@@ -57,7 +58,7 @@ export class BulkDelete extends Error{
   readonly token:string;
   readonly paths:string[];
   constructor(token:string,paths:string[]){
-    super("将删除远端 "+paths.length+" 个文件，已暂停。请手动同步并核对删除范围。");
+    super(tr("将删除远端 ")+paths.length+tr(" 个文件，已暂停。请手动同步并核对删除范围。"));
     this.token=token;this.paths=paths;
   }
 }
@@ -99,8 +100,8 @@ export async function planLocal({vault,protectedPath,view,base,clean,changed,con
   const paths=new Set([...local.keys(),...view.files.keys(),...view.conflicts.keys(),...view.missing.keys()]);
   for(const p of paths)if(protectedPath(p))paths.delete(p);
   const damaged=[...view.missing.keys()].filter(p=>paths.has(p));
-  if(damaged.length)new Notice("迟到附件缺少数据块，历史回收已暂停："+damaged.slice(0,3).join("、")+
-    "。请从原设备或备份恢复到原路径，核对后执行「解决冲突：用本地文件覆盖远端」。",16000);
+  if(damaged.length)new Notice(tr("迟到附件缺少数据块，历史回收已暂停：")+damaged.slice(0,3).join(tr("、"))+
+    tr("。请从原设备或备份恢复到原路径，核对后执行「覆盖当前文件到远端」。"),16000);
   conflicts.clear();
   const collisions=isolateCaseConflicts(paths).filter(group=>{
     const here=group.filter(p=>local.has(p)),there=group.filter(p=>view.files.has(p));
@@ -124,7 +125,7 @@ export async function planLocal({vault,protectedPath,view,base,clean,changed,con
     const file=local.get(removed.has(old)?target:old)!;
     versions.set(file,changed.get(file));
   }
-  if(collisions.length)new Notice("大小写冲突，已隔离 "+collisions.length+" 组路径："+collisions.slice(0,3).join("、"),10000);
+  if(collisions.length)new Notice(tr("大小写冲突，已隔离 ")+collisions.length+tr(" 组路径：")+collisions.slice(0,3).join(tr("、")),10000);
   const read=async(f:TFile)=>new Uint8Array(await vault.readBinary(f));
   const mkdir=new Map<string,Promise<unknown>>();
   const ensureParent=async(path:string)=>{
@@ -146,7 +147,7 @@ export async function planLocal({vault,protectedPath,view,base,clean,changed,con
   const create=async(path:string,data:Bytes)=>{
     await ensureParent(path);
     check();
-    if(await vault.adapter.exists(path))throw Error("本地路径已存在："+path);
+    if(await vault.adapter.exists(path))throw Error(tr("本地路径已存在：")+path);
     check();
     await vault.createBinary(path,data.slice().buffer);
   };
@@ -154,19 +155,19 @@ export async function planLocal({vault,protectedPath,view,base,clean,changed,con
   const stamps=new Map<string,string>();
   function skip(path:string,reason:string){
     stats.skipped++;
-    detail("跳过",path,reason);
+    detail(tr("跳过"),path,reason);
   }
   function downloaded(path:string){
     stats.down++;
-    detail("下载",path);
+    detail(tr("下载"),path);
   }
-  function conflict(group:string[],reason="本地与远程版本不一致"){
+  function conflict(group:string[],reason=tr("本地与远程版本不一致")){
     const remote=group.filter(p=>view.files.has(p)||view.conflicts.has(p)||view.missing.has(p));
     for(const p of remote){
       if(group.length===1||remote.length>1)conflicts.set(p,signature(view,p,remote)!);
     }
     stats.conflicts++;
-    for(const p of group)detail("冲突",p,view.missing.has(p)?"迟到附件缺块，请从原设备或备份恢复":reason);
+    for(const p of group)detail(tr("冲突"),p,view.missing.has(p)?tr("迟到附件缺块，请从原设备或备份恢复"):reason);
     return remote;
   }
   // Preflight missing files before the first local mutation or staged upload.
@@ -182,27 +183,27 @@ export async function planLocal({vault,protectedPath,view,base,clean,changed,con
     const entry=await vault.adapter.stat(path);
     if(entry?.type==="folder"){folders.add(p);return}
     if(entry||vault.getAbstractFileByPath(path)||(base.has(p)&&await vault.adapter.exists(path)))
-      throw Error("本地索引尚未就绪："+path);
+      throw Error(tr("本地索引尚未就绪：")+path);
     if(base.get(p)===view.hashes.get(p))removed.add(p);
   });
   for(const p of folders){
     paths.delete(p);
     stats.conflicts++;
-    detail("冲突",p,"本地同名目录占用文件路径，请改名后同步");
+    detail(tr("冲突"),p,tr("本地同名目录占用文件路径，请改名后同步"));
   }
   // A remote file cannot also be the parent of a newly uploaded local file.
   if(folders.size)for(const p of paths){
     for(let i=p.indexOf("/");i>=0;i=p.indexOf("/",i+1)){
       if(!folders.has(p.slice(0,i)))continue;
       paths.delete(p);removed.delete(p);
-      skip(p,"上级目录与远端文件同名");
+      skip(p,tr("上级目录与远端文件同名"));
       break;
     }
   }
   const deletions=[...removed].filter(p=>!caseTargets.has(p));
   if(approval!==undefined||deletions.length>=1000||(deletions.length>=20&&deletions.length>=base.size*0.3)){
     const token=JSON.stringify([view.tips.slice().sort(),deletions.sort().map(p=>[p,base.get(p)])]);
-    if(approval!==undefined&&token!==approval)throw Error("删除范围或远端版本已变化，已取消确认，请重新同步");
+    if(approval!==undefined&&token!==approval)throw Error(tr("删除范围或远端版本已变化，已取消确认，请重新同步"));
     if(approval===undefined)throw new BulkDelete(token,deletions);
   }
 
@@ -214,18 +215,18 @@ export async function planLocal({vault,protectedPath,view,base,clean,changed,con
       const file=local.get(old)!;
       check();
       if(!isCurrent(file,old,versions.get(file))||protectedPath(target))
-        throw Error("改名前文件已变化，请重新同步："+old);
+        throw Error(tr("改名前文件已变化，请重新同步：")+old);
       await vault.rename(file,target);
       local.delete(old);
       local.set(target,vault.getAbstractFileByPath(target) as TFile);
       base.set(target,base.get(old)!);
       base.delete(old);
-      detail("改名",old,target);
+      detail(tr("改名"),old,target);
     }
     for(const group of collisions){
       check();
-      const remote=conflict(group,"文件名仅大小写不同");
-      if(remote.length>1)new Notice("请核对各设备文件，选择保留的路径后执行「解决冲突：用本地文件覆盖远端」："+remote.join("、"),12000);
+      const remote=conflict(group,tr("文件名仅大小写不同"));
+      if(remote.length>1)new Notice(tr("请核对各设备文件，选择保留的路径后执行「覆盖当前文件到远端」：")+remote.join(tr("、")),12000);
     }
     const queue=[...paths];
     for(let i=0;i<queue.length;){
@@ -237,9 +238,9 @@ export async function planLocal({vault,protectedPath,view,base,clean,changed,con
         const length=f?.stat.size??view.files.get(p)?.length??0;
         if(group.length&&budget+length>512*1024)break;
         i++;
-        try{validPath(path)}catch{skip(path,path.length>240?"路径超过 240 个字符":path!==path.normalize("NFC")?"路径未使用 NFC 编码":"隐藏路径、保留名称或不兼容字符");continue}
-        if(protectedPath(path)){skip(path,"受保护目录");continue}
-        if(length>MAX_FILE){skip(path,"超过 16 MiB，实际 "+length+" 字节");continue}
+        try{validPath(path)}catch{skip(path,path.length>240?tr("路径超过 240 个字符"):path!==path.normalize("NFC")?tr("路径未使用 NFC 编码"):tr("隐藏路径、保留名称或不兼容字符"));continue}
+        if(protectedPath(path)){skip(path,tr("受保护目录"));continue}
+        if(length>MAX_FILE){skip(path,tr("超过 16 MiB，实际 ")+length+tr(" 字节"));continue}
         if(view.missing.has(p)){
           clean.delete(path);
           conflict([p]);
@@ -259,7 +260,7 @@ export async function planLocal({vault,protectedPath,view,base,clean,changed,con
       const before=revision();
       await parallel(group,4,async item=>{
         if(!item.f)return;
-        if(item.f.path!==item.path)throw Error("文件已移动："+item.path);
+        if(item.f.path!==item.path)throw Error(tr("文件已移动：")+item.path);
         item.bytes=await read(item.f);
         item.hash=await digest(item.bytes);
       });
@@ -278,7 +279,7 @@ export async function planLocal({vault,protectedPath,view,base,clean,changed,con
           // Only an exact published version can follow a later explicit resolution.
           // An unpublished local edit must still block the next download.
           if(hash&&versions.some(v=>v.hash===hash))base.set(p,hash);
-          conflict([p],"远程有多个并发版本，请在保留所需内容的设备上执行「解决冲突：用本地文件覆盖远端」");continue;
+          conflict([p],tr("远程有多个并发版本，请在保留所需内容的设备上执行「覆盖当前文件到远端」"));continue;
         }
         const remote=view.hashes.get(p),prior=base.get(p);
         const stamp=hash+"|"+f?.stat.size+"|"+f?.stat.mtime;
@@ -290,15 +291,15 @@ export async function planLocal({vault,protectedPath,view,base,clean,changed,con
           const current=await read(f);
           check();
           if(!isCurrent(f,path,version)||!same(current,bytes!))
-            throw Error("删除前文件已变化，请重新同步："+path);
+            throw Error(tr("删除前文件已变化，请重新同步：")+path);
           await vault.delete(f);
           base.delete(p);
           stats.deleted++;
-          detail("本地删除",path,"远程已删除，本地内容未改动");
+          detail(tr("本地删除"),path,tr("远程已删除，本地内容未改动"));
           continue;
         }
         if(bytes&&hash&&(!remote||remote===prior)){
-          if(!remote&&prior&&!view.deleted.has(p))throw Error("远程文件历史缺失："+p);
+          if(!remote&&prior&&!view.deleted.has(p))throw Error(tr("远程文件历史缺失：")+p);
           hashes.set(p,hash);
           if(before===revision())stamps.set(p,stamp);
           yield [p,bytes];
@@ -315,12 +316,12 @@ export async function planLocal({vault,protectedPath,view,base,clean,changed,con
         }
         if(f&&bytes&&hash){
           if(prior!==hash){
-            conflict([p],"两端内容不同，已暂停此文件，仅在要保留本地版本时执行「解决冲突：用本地文件覆盖远端」");continue;
+            conflict([p],tr("两端内容不同，已暂停此文件，仅在要保留本地版本时执行「覆盖当前文件到远端」"));continue;
           }
           if(!await replaceUnchanged(vault,f,path,bytes,incoming,()=>isCurrent(f,path,version),check)){
-            conflict([p],"写入前文件已改变或 Markdown 编码不兼容");continue;
+            conflict([p],tr("写入前文件已改变或 Markdown 编码不兼容"));continue;
           }
-        }else throw Error("本地文件状态已变化："+path);
+        }else throw Error(tr("本地文件状态已变化：")+path);
         base.set(p,remote);downloaded(path);
       }
     }
@@ -330,7 +331,7 @@ export async function planLocal({vault,protectedPath,view,base,clean,changed,con
       const target=caseTargets.get(p);
       if(target?!isCurrent(local.get(target)!,target,versions.get(local.get(target)!)):
          vault.getAbstractFileByPath(p)||await vault.adapter.stat(p)||await vault.adapter.exists(p))
-        throw Error("删除前本地文件已变化，请重新同步："+p);
+        throw Error(tr("删除前本地文件已变化，请重新同步：")+p);
     }
   }
   function needsCleanup(confirmed:View){

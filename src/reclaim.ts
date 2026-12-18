@@ -1,3 +1,4 @@
+import {tr} from "./i18n.ts";
 import {busyPattern,markerId,removable,recordName,pageName} from "./objects.ts";
 import {blockName} from "./blocks.ts";
 import {digest,json,success} from "./dav.ts";
@@ -11,7 +12,7 @@ function verify(before:View,after:View,tip:string){
      after.deleted.size!==before.deleted.size||[...before.deleted].some(p=>!after.deleted.has(p))||
      after.missing.size||after.conflicts.size||after.hashes.size!==before.hashes.size||
      [...before.hashes].some(([p,h])=>after.hashes.get(p)!==h)||
-     [...before.seen].some(id=>!after.seen.has(id)))throw Error("远程版本或校验结果变化，请重新扫描");
+     [...before.seen].some(id=>!after.seen.has(id)))throw Error(tr("远程版本或校验结果变化，请重新扫描"));
 }
 export async function reclaim(server:Server,tips:string[],check:()=>void,target:string,preview?:Preview,automatic=false,incremental=false,source?:Server):Promise<Preview>{
   const inventory=await server.inventory();
@@ -22,10 +23,10 @@ export async function reclaim(server:Server,tips:string[],check:()=>void,target:
   const reader=server.reader();
   seed(reader);
   const view=await reader.view(true);
-  if(tips.some(id=>!view.seen.has(id)))throw Error("远程历史不完整");
-  if(view.missing.size)throw Error("迟到附件的数据块缺失，请先恢复附件再回收历史");
-  if(view.conflicts.size||view.tips.length>1)throw Error("远程存在冲突或多个分支，暂时无法回收");
-  if(automatic&&(tips.length!==1||view.tips[0]!==tips[0]))throw Error("远程已变化");
+  if(tips.some(id=>!view.seen.has(id)))throw Error(tr("远程历史不完整"));
+  if(view.missing.size)throw Error(tr("迟到附件的数据块缺失，请先恢复附件再回收历史"));
+  if(view.conflicts.size||view.tips.length>1)throw Error(tr("远程存在冲突或多个分支，暂时无法回收"));
+  if(automatic&&(tips.length!==1||view.tips[0]!==tips[0]))throw Error(tr("远程已变化"));
 
   const markers=await server.markers();
   const keep=new Set(view.origins.values());
@@ -44,7 +45,7 @@ export async function reclaim(server:Server,tips:string[],check:()=>void,target:
     check();
     const name=recordName(id);
     if(!inventory.has(name))continue;
-    const item=reader.cache.get(id)??await unpack(id,success(await server.transport("GET",name),"读取历史").bytes);
+    const item=reader.cache.get(id)??await unpack(id,success(await server.transport("GET",name),tr("读取历史")).bytes);
     const entries=item.header.entries;
     // Commit reachability, not the set of recently edited paths, determines liveness.
     if(!keep.has(id)&&(entries.length||item.header.removed?.length))affected=true;
@@ -58,7 +59,7 @@ export async function reclaim(server:Server,tips:string[],check:()=>void,target:
       if(remaining.length&&bytes<=budget&&stale>=8192&&stale>=total*(stale>=65536?0.15:0.25)){
         const files=new Map(remaining.map(e=>[e.path,view.files.get(e.path)!]));
         const replacement=await pack(view.tips,files,view);
-        if(replacement.uploads.size)throw Error("重打包不应产生新附件块");
+        if(replacement.uploads.size)throw Error(tr("重打包不应产生新附件块"));
         replacements.push(replacement);
         repacked.set(id,replacement.id);
         keep.delete(id);
@@ -91,7 +92,7 @@ export async function reclaim(server:Server,tips:string[],check:()=>void,target:
     bytes:files.reduce((n,f)=>n+(inventory.get(f)??0),0)};
   if(!blocks.size&&!obsolete.size&&(!reuse||!indexes.size))result.count=0;
   if(!preview&&(!automatic||!result.count))return result;
-  if(preview&&(result.signature!==preview.signature||!result.count))throw Error("预览已变化，请重新扫描");
+  if(preview&&(result.signature!==preview.signature||!result.count))throw Error(tr("预览已变化，请重新扫描"));
   check();
   const token=markers.find(n=>n.startsWith("gc-")&&busyPattern.test(n));
   const expected=new Set(markers);
@@ -100,7 +101,7 @@ export async function reclaim(server:Server,tips:string[],check:()=>void,target:
     const current=await server.markers();
     if(!token||!current.includes(token)||current.length!==expected.size||
         current.some(n=>!expected.has(n)||(busyPattern.test(n)&&n!==token)))
-      throw Error("远程状态变化，已暂停清理");
+      throw Error(tr("远程状态变化，已暂停清理"));
     check();
   }
   await guard();
@@ -130,8 +131,8 @@ export async function reclaim(server:Server,tips:string[],check:()=>void,target:
         await guard();
         await parallel(keys.slice(i,i+16),Math.min(4,server.upload.limit),async key=>{
           check();
-          if(!removable(key))throw Error("回收路径无效");
-          success(await server.transport("DELETE",key),"回收 "+key);
+          if(!removable(key))throw Error(tr("回收路径无效"));
+          success(await server.transport("DELETE",key),tr("回收 ")+key);
           if(key.startsWith("tips-v1/"))expected.delete(key.slice(8));
           removed++;
         });
@@ -140,6 +141,6 @@ export async function reclaim(server:Server,tips:string[],check:()=>void,target:
     // Automatic maintenance owns a separate connection with an unused history cache.
     const verified=automatic?server.history:server.reader();
     await verifyCurrent(verified);
-  }catch(e){throw Error("已删除 "+removed+" 项，请重新扫描。"+String(e))}
+  }catch(e){throw Error(tr("已删除 ")+removed+tr(" 项，请重新扫描。")+String(e))}
   return result;
 }

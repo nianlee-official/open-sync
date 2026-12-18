@@ -1,3 +1,4 @@
+import {tr} from "./i18n.ts";
 import {Modal,Setting,type App,type Vault} from "obsidian";
 
 export function retention(value?:number){
@@ -36,10 +37,10 @@ export class SyncReport{
   start=Date.now();
   detail=(kind:string,path:string,reason="")=>{
     const line=kind+"  "+path.replace(/[\x00-\x1f\u2028\u2029]/g,"�")+(reason?"  ·  "+reason:"");
-    (kind==="冲突"||kind==="跳过"?this.issues:this.transfers).push(line);
+    (kind===tr("冲突")||kind===tr("跳过")?this.issues:this.transfers).push(line);
   };
   finish(mode:string,result:string){
-    if(this.notes.size)result+=" · "+[...this.notes].join("，");
+    if(this.notes.size)result+=" · "+[...this.notes].join(tr("，"));
     const stamp=new Date().toISOString()+"  ";
     return [mode+"  "+result+"  "+(Date.now()-this.start)+" ms",...this.issues,...this.transfers]
       .map(line=>stamp+line);
@@ -55,16 +56,16 @@ export function showLog(app:App,title:string,lines:string[]){
   const box=el.createEl("div");
   box.style.cssText="white-space:pre-wrap;overflow-wrap:anywhere;max-height:55vh;overflow:auto;user-select:text;font-size:var(--font-ui-small)";
   const draw=()=>{
-    controls.setName(filtered.length+" 条 · "+(page+1)+"/"+Math.max(1,Math.ceil(filtered.length/100)));
-    box.setText(filtered.slice(page*100,page*100+100).join("\n\n")||"暂无记录");
+    controls.setName(filtered.length+tr(" 条 · ")+(page+1)+"/"+Math.max(1,Math.ceil(filtered.length/100)));
+    box.setText(filtered.slice(page*100,page*100+100).join("\n\n")||tr("暂无记录"));
     box.scrollTop=0;
   };
-  controls.addSearch(s=>s.setPlaceholder("文件名、跳过、冲突…").onChange(value=>{
+  controls.addSearch(s=>s.setPlaceholder(tr("文件名、跳过、冲突…")).onChange(value=>{
     const key=value.trim().toLowerCase();
     filtered=lines.filter(line=>line.toLowerCase().includes(key));
     page=0;draw();
-  })).addButton(b=>b.setButtonText("上一页").onClick(()=>{if(page){page--;draw()}}))
-    .addButton(b=>b.setButtonText("下一页").onClick(()=>{if((page+1)*100<filtered.length){page++;draw()}}));
+  })).addButton(b=>b.setButtonText(tr("上一页")).onClick(()=>{if(page){page--;draw()}}))
+    .addButton(b=>b.setButtonText(tr("下一页")).onClick(()=>{if((page+1)*100<filtered.length){page++;draw()}}));
   draw();
   dialog.open();
 }

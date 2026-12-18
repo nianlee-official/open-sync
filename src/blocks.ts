@@ -1,3 +1,4 @@
+import {tr} from "./i18n.ts";
 import { digest, fresh, success, type Bytes, type Request } from "./dav.ts";
 import { parallel } from "./pool.ts";
 
@@ -138,7 +139,7 @@ export class BlockReader {
         output.set(body.subarray(start,start+n),offset);
       }
     });
-    if(missing.length)throw new MissingBlock("附件数据块缺失 HTTP 404 "+missing[0]);
+    if(missing.length)throw new MissingBlock(tr("附件数据块缺失 HTTP 404 ")+missing[0]);
     if (await digest(output)!==hash) throw Error("Attachment digest mismatch");
     return output;
   }

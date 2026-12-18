@@ -1,3 +1,4 @@
+import {tr} from "./i18n.ts";
 import {buildSnapshot,encodeSnapshot,hydrate,type Snapshot} from "./snapshot.ts";
 import {hashPattern,indexPattern,tipPattern,recordName,pageName} from "./objects.ts";
 import { createOnly, digest, fresh, json, success, textOf, uid, verifiedPut } from "./dav.ts";
@@ -97,7 +98,7 @@ export async function pack(parents: string[], files: Files, base?: View, snapsho
   bytes.set(index, 4);
   let pos = 4 + index.length;
   for (const chunk of chunks) { bytes.set(chunk, pos); pos += chunk.length; }
-  if (bytes.length > 2 * 1024 * 1024 || files.size > 128) throw new Error("数据包超出 2 MiB 或 128 个文件限制");
+  if (bytes.length > 2 * 1024 * 1024 || files.size > 128) throw new Error(tr("数据包超出 2 MiB 或 128 个文件限制"));
   const id = await digest(bytes);
   return { id, bytes, unique: unique.size, dataBytes: total, uploads, pages, header };
 }
@@ -108,7 +109,7 @@ export async function unpack(id: string, bytes: Bytes): Promise<Commit> {
   const end = new DataView(bytes.buffer, bytes.byteOffset).getUint32(0) + 4;
   if (end > bytes.length) throw new Error("Short commit");
   const header: Header = JSON.parse(textOf(bytes.subarray(4, end)));
-  if (header.v !== 1) throw Error("不支持该数据包版本，仅接受 v1");
+  if (header.v !== 1) throw Error(tr("不支持该数据包版本，仅接受 v1"));
   if ( !Array.isArray(header.entries) || header.entries.length > 128 ||
       !Array.isArray(header.parents) || header.parents.some(p => !hashPattern.test(p)))
     throw new Error("Invalid commit");
@@ -127,19 +128,19 @@ export async function unpack(id: string, bytes: Bytes): Promise<Commit> {
     files.set(e.path, data);
   });
   if(header.removed!==undefined){
-    if(!Array.isArray(header.removed)||header.removed.length>128)throw Error("删除记录无效");
+    if(!Array.isArray(header.removed)||header.removed.length>128)throw Error(tr("删除记录无效"));
     for(const path of header.removed){
       validPath(path);
-      if(names.has(path))throw Error("删除记录重复");
+      if(names.has(path))throw Error(tr("删除记录重复"));
       names.add(path);
     }
   }
   if(header.caseMerge!==undefined){
-    if(!Array.isArray(header.caseMerge)||header.entries.length!==1)throw Error("大小写合并记录无效");
+    if(!Array.isArray(header.caseMerge)||header.entries.length!==1)throw Error(tr("大小写合并记录无效"));
     const selected=header.entries[0]!.path;
     for(const alias of header.caseMerge){
       validPath(alias);
-      if(alias===selected||alias.toLowerCase()!==selected.toLowerCase())throw Error("大小写合并路径无效");
+      if(alias===selected||alias.toLowerCase()!==selected.toLowerCase())throw Error(tr("大小写合并路径无效"));
     }
   }
   return { id, header, files };
@@ -329,7 +330,7 @@ export class History {
     const deleted=new Set<string>();
     if(checkpoint){
       const paths=this.cache.get(checkpoint)!.header.snapshot!.deleted;
-      if(!Array.isArray(paths))throw Error("删除索引无效");
+      if(!Array.isArray(paths))throw Error(tr("删除索引无效"));
       for(const path of paths){validPath(path);deleted.add(path)}
     }
     const skipped=seen.size;
@@ -344,7 +345,7 @@ export class History {
       const prior = new Set<string>();
       if(item.header.parents.length>1){
         const pending=item.header.parents.filter(p=>!seen.has(p)&&!this.cache.has(p));
-        if(pending.length>4096)throw Error("提交数量超过上限");
+        if(pending.length>4096)throw Error(tr("提交数量超过上限"));
         await parallel(pending,12,p=>this.read(p));
       }
       for (const parent of item.header.parents) {
@@ -374,7 +375,7 @@ export class History {
     };
     await parallel(ids.filter(id=>!seen.has(id)&&!this.cache.has(id)),12,id=>this.read(id));
     for (const id of ids) await visit(id, 0);
-    if(checkpoint&&!seen.has(checkpoint))throw Error("未能读取已发布的快照");
+    if(checkpoint&&!seen.has(checkpoint))throw Error(tr("未能读取已发布的快照"));
     if(branched&&checkpoint&&(await this.read(checkpoint)).header.entries.length){
       // Only an ancestry mismatch permits replay. Never bypass integrity failures.
       // An empty checkpoint is the last GC boundary. Its predecessors may be gone.
@@ -386,7 +387,7 @@ export class History {
     const selected=await this.selectVersions(changes,late);
     for(const path of changes.keys())deleted.delete(path);
     const gcHeight=checkpoint?this.cache.get(checkpoint)!.header.snapshot!.gcHeight:0;
-    if(!Number.isSafeInteger(gcHeight)||gcHeight<0||gcHeight>skipped+1)throw Error("快照回收位置无效");
+    if(!Number.isSafeInteger(gcHeight)||gcHeight<0||gcHeight>skipped+1)throw Error(tr("快照回收位置无效"));
     return {...selected,gcHeight,deleted,checkpoint,sinceCheckpoint:seen.size-skipped,seen,tips:ids.filter(id=>!parents.has(id))};
   }
 
@@ -425,7 +426,7 @@ export class History {
   }
 
   async resolve(base:View,path:string,bytes:Bytes,check:()=>Promise<void>){
-    if(!base.missing.has(path)&&!base.conflicts.has(path)&&!base.files.has(path))throw Error("冲突路径已失效");
+    if(!base.missing.has(path)&&!base.conflicts.has(path)&&!base.files.has(path))throw Error(tr("冲突路径已失效"));
     const aliases=[...new Set([...base.hashes.keys(),...base.conflicts.keys(),...base.missing.keys()])].filter(
       p=>p!==path&&p.toLowerCase()===path.toLowerCase());
     const record=await pack(base.tips,new Map([[path,bytes]]),base.missing.has(path)?undefined:base,undefined,undefined,aliases);
@@ -435,7 +436,7 @@ export class History {
   }
 
   async stageMerge(view:View){
-    if(view.tips.length<2||view.missing.size||view.conflicts.size)throw Error("无法自动合并分支");
+    if(view.tips.length<2||view.missing.size||view.conflicts.size)throw Error(tr("无法自动合并分支"));
     const head=await pack(view.tips,new Map());
     await this.stage(head);
     return head;
@@ -456,7 +457,7 @@ export class History {
         next=await batches.next();
       }
       if(parents.length+group.length+view.sinceCheckpoint>4095)
-        throw Error("历史数据包数量过多，请先回收历史或缩小同步范围");
+        throw Error(tr("历史数据包数量过多，请先回收历史或缩小同步范围"));
       await parallel(group,width,async batch=>{
         check();
         const record=batch.removed?await pack(view.tips,batch.files,view,undefined,hashes,undefined,batch.removed)
@@ -473,7 +474,7 @@ export class History {
   }
 
   async checkpointRecord(base:View,full=true,repacked=new Map<string,string>()) {
-    if(base.tips.length!==1||base.missing.size||base.conflicts.size)throw Error("请先处理分支和冲突");
+    if(base.tips.length!==1||base.missing.size||base.conflicts.size)throw Error(tr("请先处理分支和冲突"));
     const snapshot=buildSnapshot(base);
     for(const group of snapshot.live){
       const replacement=repacked.get(group[0]);

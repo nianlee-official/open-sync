@@ -1,6 +1,8 @@
+import {tr} from "./i18n.ts";
 import type {Reply} from "./dav.ts";
 
 export type Limits={upload:number,download:number};
+export type Profile=Limits&{requests?:number};
 export const maximum:Limits={upload:8,download:12};
 export const initial:Limits={upload:3,download:4};
 const clock=()=>globalThis.performance?.now()??Date.now();
@@ -30,12 +32,12 @@ export class Lane {
   private reason="";
   private limited=false;
   takeDiagnostic(){
-    const msg=[this.reason,this.limited?"堆内存压力限流至 2":""].filter(Boolean).join("，");
+    const msg=[this.reason,this.limited?tr("堆内存压力限流至 2"):""].filter(Boolean).join(tr("，"));
     this.reason="";this.limited=false;
-    return msg?this.label+msg:"";
+    return msg?this.label+tr("：")+msg:"";
   }
   constructor(direction:keyof Limits,limit?:number,saved?:number){
-    this.label=direction==="upload"?"上传":"下载";
+    this.label=direction==="upload"?tr("上传"):tr("下载");
     this.cap=Number.isInteger(limit)?Math.max(1,Math.min(maximum[direction],limit!)):maximum[direction];
     this.width=this.recommended=Math.min(this.cap,Number.isInteger(saved)&&saved!>0?saved!:initial[direction]);
   }
@@ -57,7 +59,7 @@ export class Lane {
     if(!comparable){this.bestRate=0;this.stable=0}
     if(comparable&&(ms>prev.ms*1.7+10||rate<prev.rate*0.7&&ms>prev.ms*1.25)){
       this.width=Math.max(1,this.width-1);
-      this.reason="延迟增加，并发调整为 "+this.width;
+      this.reason=tr("延迟增加，并发调整为 ")+this.width;
       this.recommended=Math.min(this.width,this.recommended);
       this.bestRate=0;
       this.baseline=undefined;
@@ -83,7 +85,7 @@ export class Lane {
     this.stopped=error;
     if(congestion){
       this.recommended=this.width=Math.max(1,Math.floor(this.width/2));
-      this.reason=(error.message.match(/HTTP \d{3}/)?.[0]??(/超时|ETIMEDOUT/.test(error.message)?"超时":"网络异常"))+"，并发调整为 "+this.width;
+      this.reason=(error.message.match(/HTTP \d{3}/)?.[0]??(/超时|timed out|ETIMEDOUT/i.test(error.message)?tr("超时"):tr("网络异常")))+tr("，并发调整为 ")+this.width;
     }
     this.wake();
   }
@@ -123,6 +125,78 @@ export class Lane {
       this.active--;
       if(!this.active&&!this.waiting.length&&!this.saturated)this.reset();
       this.wake();
+    }
+  }
+}
+
+export class RequestGate {
+  private width:number;
+  private confirmed?:number;
+  private active=0;
+  private waiting:(()=>void)[]=[];
+  private overlaps=0;
+  private failed=false;
+  private verifying=false;
+  private drained?:()=>void;
+  private reason="";
+  constructor(limit:number,saved?:number){
+    if(Number.isInteger(saved)&&saved!>=1&&saved!<maximum.download)this.confirmed=saved;
+    this.width=Math.max(1,Math.min(this.confirmed??maximum.download,limit));
+  }
+  get learned(){return this.confirmed}
+  takeDiagnostic(){
+    const reason=this.reason;
+    this.reason="";
+    return reason;
+  }
+  private wake(){
+    if(this.verifying){
+      if(!this.active)this.drained?.();
+      return;
+    }
+    const slots=this.failed?this.waiting.length:this.width-this.active;
+    for(const resume of this.waiting.splice(0,slots))resume();
+  }
+  async run(work:()=>Promise<Reply>):Promise<Reply|undefined>{
+    while(!this.failed){
+      if(this.verifying||this.active>=this.width){
+        await new Promise<void>(resolve=>this.waiting.push(resolve));
+        continue;
+      }
+      const overlap=this.active++>0;
+      if(overlap)this.overlaps++;
+      const sequence=this.overlaps;
+      let reply:Reply;
+      try{
+        reply=await work();
+        if(reply.status!==401)return reply;
+        if(this.verifying)continue;
+        if(!overlap&&sequence===this.overlaps){
+          this.failed=true;
+          return reply;
+        }
+        // Only the first 401 in a batch retries while all other callers wait.
+        this.verifying=true;
+      }finally{
+        this.active--;
+        this.wake();
+      }
+      try{
+        if(this.active)await new Promise<void>(resolve=>this.drained=resolve);
+        const probe=await work();
+        if(probe.status>=200&&probe.status<300){
+          this.confirmed=this.width=Math.ceil(this.width/2);
+          this.reason=tr("服务器并发认证受限，请求并发调整为 ")+this.width;
+        }else this.failed=true;
+        return probe;
+      }catch(error){
+        this.failed=true;
+        throw error;
+      }finally{
+        this.drained=undefined;
+        this.verifying=false;
+        this.wake();
+      }
     }
   }
 }

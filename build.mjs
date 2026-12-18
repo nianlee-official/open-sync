@@ -10,10 +10,11 @@ if (manifest.id !== pkg.name || manifest.version !== pkg.version) {
 await build({
   entryPoints: ["src/main.ts"],
   bundle: true,
-  platform: "node",
+  platform: "neutral",
   format: "cjs",
   target: "es2020",
-  external: ["obsidian"],
+  supported: { "dynamic-import": false },
+  external: ["obsidian", "node:http", "node:https", "node:timers"],
   outfile: "dist/remote-sync/main.js",
 });
 await copyFile("manifest.json", "dist/remote-sync/manifest.json");
