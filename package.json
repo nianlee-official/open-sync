@@ -1,0 +1,21 @@
+{
+  "name": "remote-sync",
+  "version": "1.0.0",
+  "private": true,
+  "author": "NianLee",
+  "license": "MIT",
+  "scripts": {
+    "check": "tsc --noEmit",
+    "build": "npm run check && node build.mjs"
+  },
+  "engines": {
+    "node": ">=22.18"
+  },
+  "devDependencies": {
+    "@types/node": "24.10.1",
+    "esbuild": "0.28.2",
+    "obsidian": "1.16.0",
+    "typescript": "5.9.3"
+  },
+  "type": "module"
+}

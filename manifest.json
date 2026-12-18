@@ -1,0 +1,9 @@
+{
+  "id": "remote-sync",
+  "name": "Remote Sync",
+  "version": "1.0.0",
+  "minAppVersion": "1.15.1",
+  "description": "通过 WebDAV 专用目录双向同步笔记和附件，直接同步删除，冲突时暂停该文件。",
+  "author": "NianLee",
+  "isDesktopOnly": true
+}

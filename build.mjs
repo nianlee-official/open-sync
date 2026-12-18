@@ -1,0 +1,19 @@
+import { build } from "esbuild";
+import { copyFile, readFile } from "node:fs/promises";
+
+const metadata = async path => JSON.parse(await readFile(path, "utf8"));
+const manifest = await metadata("manifest.json");
+const pkg = await metadata("package.json");
+if (manifest.id !== pkg.name || manifest.version !== pkg.version) {
+  throw new Error("Plugin ID or version does not match package.json");
+}
+await build({
+  entryPoints: ["src/main.ts"],
+  bundle: true,
+  platform: "node",
+  format: "cjs",
+  target: "es2020",
+  external: ["obsidian"],
+  outfile: "dist/remote-sync/main.js",
+});
+await copyFile("manifest.json", "dist/remote-sync/manifest.json");

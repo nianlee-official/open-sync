@@ -1,0 +1,14 @@
+node_modules/
+dist/
+.local/
+lab/
+tests/
+coverage/
+*.log
+*.zip
+.env
+.env.*
+*.tsbuildinfo
+.DS_Store
+.idea/
+.vscode/
