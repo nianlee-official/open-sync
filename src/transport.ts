@@ -24,12 +24,12 @@ export const desktopTransport:Transport=(user,password)=>{
         res.on("error",reject);
         res.on("data",(chunk:Buffer)=>{
           n+=chunk.length;
-          if(n>maxResponse) res.destroy(Error(tr("WebDAV 响应过大")));
+          if(n>maxResponse) res.destroy(Error(tr("服务器响应过大")));
           else chunks.push(chunk);
         });
         res.on("end",()=>resolve({status:res.statusCode??0,etag:res.headers.etag,bytes:new Uint8Array(Buffer.concat(chunks))}));
       });
-      req.setTimeout(timeout,()=>req.destroy(Error(tr("WebDAV 连接超时"))));
+      req.setTimeout(timeout,()=>req.destroy(Error(tr("服务器连接超时"))));
       req.on("error",reject);
       req.end(body);
     });
@@ -43,6 +43,7 @@ class MobileRequests {
   private owner:MobileOwner;
   private id=Symbol();
   onTimeout?:(error:Error)=>void;
+  readbackHeaders?:(url:URL)=>Promise<Record<string,string>>;
   private callers=new Set<(error:Error)=>void>();
   private requests=new Set<Promise<unknown>>();
   stopped?:Error;
@@ -51,7 +52,7 @@ class MobileRequests {
 
   expire(){
     if(this.stopped)return;
-    this.stopped=Error(tr("WebDAV 连接超时，请等待请求结束后再重试，勿删除远端标记"));
+    this.stopped=Error(tr("服务器连接超时，请等待请求结束后再重试，勿删除远端标记"));
     this.onTimeout?.(this.stopped);
     for(const reject of this.callers)reject(this.stopped);
   }
@@ -61,7 +62,7 @@ class MobileRequests {
     // The vault survives a plugin reload. A new connection must not start
     // another pool while this one is still using its native request slots.
     if(this.owner.network&&this.owner.network!==this.id)
-      return Promise.reject(Error(tr("仍有 WebDAV 请求未结束，请稍后重试")));
+      return Promise.reject(Error(tr("仍有同步请求未结束，请稍后重试")));
     this.owner.network=this.id;
     return new Promise<T>((resolve,reject)=>{
       this.callers.add(reject);
@@ -94,8 +95,10 @@ export function mobileTransport(request:typeof requestUrl,owner:MobileOwner={}):
     // This evidence permits unlock only. Never continue a failed publication.
     async function matches(url:URL,body:Bytes){
       try{
+        const headers=await mobile.readbackHeaders?.(url)??auth;
+        if(mobile.stopped)return false;
         const read=await request({url:url.href,method:"GET",throw:false,
-          headers:{...auth,"Cache-Control":"no-cache"}});
+          headers:{...headers,"Cache-Control":"no-cache"}});
         if(read.status!==200||read.arrayBuffer.byteLength!==body.length||body.length>maxResponse)return false;
         const bytes=new Uint8Array(read.arrayBuffer);
         return body.every((b,i)=>bytes[i]===b);
@@ -120,7 +123,7 @@ export function mobileTransport(request:typeof requestUrl,owner:MobileOwner={}):
               headers?.["If-None-Match"]==="*"&&body&&await matches(url,body);
             if(!confirmed)mobile.uncertain=true;
           }
-          throw Error(timedOut?tr("WebDAV 连接超时"):tr("WebDAV 请求失败"));
+          throw Error(timedOut?tr("服务器连接超时"):tr("服务器请求失败"));
         }
         // WebView timers can freeze while the native request keeps running.
         if(Date.now()-started>=timeout)mobile.expire();
@@ -130,8 +133,8 @@ export function mobileTransport(request:typeof requestUrl,owner:MobileOwner={}):
         if((method==="PUT"||method==="DELETE")&&
            (!Number.isInteger(status)||status<200||status===202||status===408||status>=500))mobile.uncertain=true;
         const bytes=response.arrayBuffer;
-        if(!bytes||typeof bytes.byteLength!=="number")throw Error(tr("WebDAV 请求失败"));
-        if(bytes.byteLength>maxResponse)throw Error(tr("WebDAV 响应过大"));
+        if(!bytes||typeof bytes.byteLength!=="number")throw Error(tr("服务器请求失败"));
+        if(bytes.byteLength>maxResponse)throw Error(tr("服务器响应过大"));
         const etag=Object.entries(response.headers).find(([key])=>key.toLowerCase()==="etag")?.[1];
         return {status,etag,bytes:new Uint8Array(bytes)};
       }finally{cancel(timer)}

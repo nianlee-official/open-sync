@@ -107,7 +107,7 @@ export class Lane {
       if(allowMissing&&reply.status===404)return reply;
       if(reply.status>=400&&reply.status!==412){
         const busy=[408,429,503,504].includes(reply.status);
-        this.abort(Error("WebDAV HTTP "+reply.status),busy);
+        this.abort(Error("HTTP "+reply.status),busy);
       }else if(!this.stopped&&reply.status!==412){
         const now=clock();
         this.elapsed+=now-this.start;

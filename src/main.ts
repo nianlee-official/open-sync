@@ -1,9 +1,10 @@
+import {Panel,defaultInterval} from "./settings.ts";
 import {tr,setLanguage} from "./i18n.ts";
 import {mobileTransport,type MobileOwner} from "./transport.ts";
-import {Platform,requestUrl,getLanguage,Modal,Plugin,PluginSettingTab,Notice,Setting,TFile} from "obsidian";
+import {Platform,requestUrl,getLanguage,Modal,Plugin,Notice,Setting,TFile} from "obsidian";
 import {SyncReport,readLog,saveLog,retention,showLog} from "./log.ts";
 import {digest,utf8} from "./dav.ts";
-import {maximum,initial,type Limits,type Profile} from "./adaptive.ts";
+import {initial,type Profile} from "./adaptive.ts";
 import {BulkDelete,planLocal,signature,uploadBatches} from "./local.ts";
 import {expire,cancel} from "./timers.ts";
 import {validPath,type History} from "./history.ts";
@@ -13,7 +14,7 @@ import {reclaim,type Preview} from "./reclaim.ts";
 
 const mobile=Platform?.isMobile===true;
 const defaults:Config={url:"",user:"",remote:"",auto:false};
-const defaultInterval=5;
+
 const validInterval=(minutes:number)=>Number.isInteger(minutes)&&minutes>=1&&minutes<=1440;
 class RemoteChanged extends Error{}
 const lifecycle=Symbol.for("remote-sync.lifecycle");
@@ -23,7 +24,23 @@ const isProtected=(vault:Plugin["app"]["vault"],path:string)=>
   (path.toLowerCase()+"/").startsWith(vault.configDir.toLowerCase()+"/");
 type State={orphans?:string[],maintenance?:{checked:number,pending:boolean},logLimit?:number,config:Config,base:[string,string][],tips:string[],profiles?:Record<string,Profile>};
 // SecretStorage limits the entire ID, including the prefix, to 64 characters.
-const secret=async(c:Config)=>"webdav-"+(await digest(utf8(JSON.stringify([validate(c),c.user])))).slice(0,56);
+const secret=async(c:Config)=>{
+  const root=validate(c);
+  if(c.backend==="s3"){
+    return "s3-"+(await digest(utf8(JSON.stringify([root,c.region,c.user])))).slice(0,56);
+  }
+  return "webdav-"+(await digest(utf8(JSON.stringify([root,c.user])))).slice(0,56);
+};
+// S3 keys and signing regions can change without moving the bucket. A WebDAV
+// account, however, can have its own root at the same URL.
+function sameRepository(old:Config,next:Config){
+  if(!old.url||old.remote!==next.remote||(old.backend??"webdav")!==(next.backend??"webdav"))return false;
+  if(next.backend!=="s3")return old.user===next.user&&validate(old)===validate(next);
+  // Compare the same endpoint and bucket across addressing styles. The
+  // actual signed URL still determines the credential key and revalidation.
+  return old.bucket===next.bucket&&
+    validate({...old,addressingStyle:"path"})===validate({...next,addressingStyle:"path"});
+}
 const message=(e:unknown)=>e instanceof Error?e.message:String(e);
 
 export default class Sync extends Plugin {
@@ -94,7 +111,7 @@ export default class Sync extends Plugin {
         typeof TextEncoder==="undefined"||typeof TextDecoder==="undefined"||typeof DOMParser==="undefined"||
         typeof requestUrl!=="function"||typeof btoa!=="function"||typeof setTimeout!=="function"||typeof clearTimeout!=="function"))
       throw Error(tr("移动环境缺少同步所需的接口"));
-    this.manifest.description=tr("通过 WebDAV 双向同步笔记和附件。");
+    this.manifest.description=tr("通过 WebDAV 或 S3 双向同步笔记和附件。");
     // The vault survives module reloads. Drain a save that already entered Obsidian.
     const host=this.app.vault as typeof this.app.vault & {[lifecycle]?:Owner};
     this.owner=host[lifecycle]??={};
@@ -118,8 +135,12 @@ export default class Sync extends Plugin {
       Array.isArray(saved.base)&&Array.isArray(saved.tips)&&
       (saved.maintenance===undefined||(typeof saved.maintenance?.pending==="boolean"&&
         Number.isSafeInteger(saved.maintenance.checked)&&saved.maintenance.checked>=-1))){
-      this.state=saved;
-      this.profileKey=await secret(this.state.config);
+      try{
+        this.profileKey=await secret(saved.config);
+        this.state=saved;
+      }catch{
+        new Notice(tr("同步配置无效，已停用同步。请检查设置并重新保存。"),12000);
+      }
     }else if(saved!=null)new Notice(tr("不支持此配置版本，已停用同步。请核对同步范围后重新配置。"),12000);
     if(!this.alive())return;
     if(typeof window!=="undefined")this.registerDomEvent(window,"ohsidian-vault-permission-denied" as keyof WindowEventMap,()=>{
@@ -295,7 +316,8 @@ export default class Sync extends Plugin {
         await this.store(intent);
         this.state=intent;
       }
-      const result=await server.exclusive(true,()=>reclaim(server,this.state.tips,()=>this.check(),"automatic",undefined,true,incremental,this.server,this.state.orphans));
+      const result=await server.exclusive(true,names=>
+        reclaim(server,this.state.tips,()=>this.check(),{target:"automatic",markers:names,automatic:true,incremental,source:this.server,orphans:this.state.orphans}));
       const tips=result.count?server.history.confirmedView().tips:this.state.tips;
       const next={...this.state,schema:1,orphans:undefined,tips,maintenance:{checked,pending:false}};
       await this.store(next);
@@ -321,13 +343,13 @@ export default class Sync extends Plugin {
     this.begin();
     try{
       const config=this.state.config;
-      if(!config.url)throw Error(tr("请先保存 WebDAV 配置"));
+      if(!config.url)throw Error(tr("请先保存同步配置"));
       const target=JSON.stringify([await secret(config),config.remote]);
       if(preview&&preview.target!==target)throw Error(tr("服务器或账号或远程文件夹已变化，请重新扫描"));
       const server=await this.login(config,"");
-      const scan=()=>reclaim(server,this.state.tips,()=>this.check(),target,preview);
+      const scan=(names:string[])=>reclaim(server,this.state.tips,()=>this.check(),{target,markers:names,preview});
       this.check();
-      if(!preview){await server.inspect();this.check();return await scan()}
+      if(!preview)return await scan(await server.markers())
       this.server=undefined;
       return await server.exclusive(true,scan);
     }finally{this.end()}
@@ -344,6 +366,8 @@ export default class Sync extends Plugin {
     catch{return false}
   }
   async login(c:Config,password:string){
+    if(c.backend==="s3"&&(!crypto.subtle.importKey||!crypto.subtle.sign))
+      throw Error(tr("当前环境不支持 S3 请求签名"));
     const key=await secret(c);
     const pwd=c.user?(password||this.savedPassword(key)):"";
     if(c.user&&!pwd)throw Error(tr("请输入密码或应用专用密码"));
@@ -366,9 +390,19 @@ export default class Sync extends Plugin {
       const key=await secret(c);
       this.check();
       if(c.user&&!password&&!this.savedPassword(key))throw Error(tr("请输入密码或应用专用密码"));
+      const same=sameRepository(old,c);
+      if(same&&c.backend==="s3"&&(this.state.tips.length||this.state.base.length)&&
+          (key!==this.profileKey||(password&&password!==this.savedPassword(key)))){
+        // Use a fresh reader before replacing credentials. Only a verified
+        // descendant of every saved tip can inherit pending local deletions.
+        const candidate=await this.login(c,password);
+        const view=await candidate.history.view(true,await candidate.inspect());
+        this.check();
+        if(!this.state.tips.length||this.state.tips.some(id=>!view.seen.has(id)))
+          throw Error(tr("新凭据无法确认原同步历史，已保留原配置"));
+      }
       const session=c.user&&password?this.rememberPassword(key,password):
         c.user&&this.session?.key===key?this.session:undefined;
-      const same=old.url===c.url&&old.user===c.user&&old.remote===c.remote;
       const trimLog=logLimit<this.logLimit;
       const next={schema:1,orphans:same?this.state.orphans:undefined,maintenance:same?this.state.maintenance:undefined,logLimit,config:{...c},base:same?this.state.base:[],tips:same?this.state.tips:[],
         profiles:this.state.profiles};
@@ -650,84 +684,5 @@ export default class Sync extends Plugin {
   concurrency(){
     const saved=this.state.profiles?.[this.profileKey]??initial;
     return {upload:this.server?.upload.limit??saved.upload,download:this.server?.download.limit??saved.download};
-  }
-}
-
-class Panel extends PluginSettingTab{
-  sync:Sync;
-  constructor(sync:Sync){super(sync.app,sync);this.sync=sync}
-  display(){
-    const el=this.containerEl;
-    el.empty();
-    const c={...this.sync.state.config};
-    const row=(title:string,desc?:string)=>{
-      const item=new Setting(el).setName(title);
-      if(mobile){
-        item.settingEl.style.flexWrap="wrap";
-        item.controlEl.style.flexWrap="wrap";
-        item.controlEl.style.maxWidth="100%";
-      }
-      item.settingEl.style.alignItems="center";
-      item.controlEl.style.alignItems="center";
-      item.infoEl.style.alignSelf="center";
-      if(desc)item.setDesc(desc);
-      else item.descEl.hidden=true;
-      return item;
-    };
-    let password="",revision=0,masked=false;
-    const refresh=async()=>{
-      const id=++revision;
-      const stored=await this.sync.hasPassword({...c});
-      if(id!==revision||password)return;
-      if(input.ownerDocument.activeElement===input){input.placeholder=stored?"********":"";return}
-      masked=stored;
-      input.value=stored?"********":"";
-    };
-    row(tr("服务器目录"),mobile?tr("请使用不重定向的可信 HTTPS 地址"):tr("WebDAV 地址，推荐 HTTPS"))
-      .addText(t=>t.setPlaceholder("https://nas.example/dav/").setValue(c.url).onChange(v=>{c.url=v.trim();void refresh()}));
-    row(tr("远程文件夹"),tr("各端使用同一专用目录"))
-      .addText(t=>t.setValue(c.remote).onChange(v=>{c.remote=v.trim().normalize("NFC")}));
-    row(tr("用户名")).addText(t=>t.setValue(c.user).onChange(v=>{c.user=v.trim();void refresh()}));
-    let input!:HTMLInputElement;
-    row(tr("密码")).addText(t=>{
-      input=t.inputEl;
-      input.type="password";
-      input.autocomplete="new-password";
-      input.onfocus=()=>{if(masked){masked=false;input.value="";input.placeholder="********"}};
-      input.onblur=()=>{input.placeholder="";if(!password)void refresh()};
-      t.onChange(v=>{masked=false;password=v;revision++});
-    });
-    void refresh();
-    row(tr("自动同步"),mobile?tr("启动、返回前台及前台定时同步"):tr("启动、退出及定时同步"))
-      .addToggle(t=>t.setValue(c.auto).onChange(v=>{c.auto=v}));
-    row(tr("自动同步间隔"),tr("1–1440 分钟，默认 5 分钟"))
-      .addText(t=>{
-        const input=t.inputEl;
-        input.type="number";
-        input.min="1";
-        input.max="1440";
-        input.style.width="7em";
-        t.setValue(String(c.intervalMinutes??defaultInterval)).onChange(v=>{c.intervalMinutes=Number(v)});
-      });
-    const current=this.sync.concurrency();
-    c.limits={...maximum,...c.limits};
-    for(const key of ["upload","download"] as const){
-      row((key==="upload"?tr("上传"):tr("下载"))+tr("并发上限"),tr("当前 ")+current[key]+tr("，自动调整"))
-        .addSlider(s=>s.setLimits(1,maximum[key],1).setValue(c.limits![key]).setDynamicTooltip()
-          .onChange(n=>{c.limits![key]=n}));
-    }
-    row(tr("日志详情"))
-      .addButton(b=>b.setButtonText(tr("最近一次")).onClick(()=>this.sync.details()))
-      .addButton(b=>b.setButtonText(tr("查看日志")).onClick(()=>this.sync.details(true)));
-    let limit=String(this.sync.logLimit);
-    row(tr("日志记录上限"),tr("1–5000 条，超出后删除旧记录"))
-      .addText(t=>{t.inputEl.type="number";t.inputEl.style.width="7em";t.setValue(limit).onChange(v=>{limit=v})});
-    row("").addButton(b=>b.setButtonText(tr("保存")).setCta().onClick(async()=>{
-      try{await this.sync.save({...c},password,Number(limit));this.display();new Notice(tr("配置已保存"))}
-      catch(e){new Notice(message(e),10000)}
-    })).addButton(b=>b.setButtonText(tr("测试连接")).onClick(async()=>{
-      try{await this.sync.testConnection({...c},password);new Notice(tr("连接成功，服务器目录可读"))}
-      catch(e){new Notice(message(e),10000)}
-    })).addButton(b=>b.setButtonText(tr("立即同步")).setTooltip(tr("使用已保存的配置同步")).onClick(async()=>{await this.sync.run()}));
   }
 }

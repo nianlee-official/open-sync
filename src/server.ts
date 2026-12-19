@@ -1,4 +1,5 @@
 import {tr} from "./i18n.ts";
+import {listS3,s3Transport,bucketRoot,type AddressingStyle} from "./s3.ts";
 import {busyPattern,markerId,payload} from "./objects.ts";
 import {desktopTransport,type Transport} from "./transport.ts";
 import {delay} from "./timers.ts";
@@ -6,20 +7,26 @@ import { textOf, uid, success, type Request } from "./dav.ts";
 import { journal,validPath } from "./history.ts";
 import {Lane,RequestGate,type Limits,type Profile,maximum} from "./adaptive.ts";
 
-export type Config={url:string,user:string,remote:string,auto:boolean,intervalMinutes?:number,limits?:Limits};
+export type Config={
+  backend?:"webdav"|"s3",region?:string,addressingStyle?:AddressingStyle,bucket?:string,
+  url:string,user:string,remote:string,auto:boolean,intervalMinutes?:number,limits?:Limits
+};
 export function validate(c:Config){
   for(const key of ["upload","download"] as const){
     const cap=c.limits?.[key]??maximum[key];
     if(!Number.isInteger(cap)||cap<1||cap>maximum[key])throw Error(tr("并发上限无效"));
   }
+  if(c.backend!==undefined&&c.backend!=="webdav"&&c.backend!=="s3")throw Error(tr("无效的存储类型"));
+  if(c.backend==="s3"&&(!/^[a-z0-9-]+$/.test(c.region??"")||!/^[-\w.]+$/.test(c.user)))
+    throw Error(tr("请填写 S3 区域和访问密钥 ID"));
   const u=new URL(c.url);
   if(!["https:","http:"].includes(u.protocol)||u.username||u.password||u.search||u.hash)
-    throw Error(tr("请填写完整的 WebDAV 目录地址，认证信息单独填写"));
+    throw Error(tr("请填写完整的服务器地址，认证信息单独填写"));
   if(c.user.includes(":")) throw Error(tr("用户名不能包含冒号"));
   if(!c.remote||c.remote.includes("/"))throw Error(tr("远程文件夹请填写单个目录名"));
   validPath(c.remote);
   if(!u.pathname.endsWith("/"))u.pathname+="/";
-  return u.href;
+  return c.backend==="s3"?bucketRoot(u,c.addressingStyle,c.bucket):u.href;
 }
 
 export function connect(c:Config,password:string,saved?:Profile,createTransport:Transport=desktopTransport){
@@ -34,7 +41,8 @@ export function connect(c:Config,password:string,saved?:Profile,createTransport:
   const download=new Lane("download",c.limits?.download,saved?.download);
   const gate=new RequestGate(Math.max(c.limits?.upload??maximum.upload,c.limits?.download??maximum.download),saved?.requests);
   const learned=()=>({upload:upload.recommended,download:download.recommended,requests:gate.learned});
-  const once=createTransport(c.user,password);
+  const s3=c.backend==="s3";
+  const once=s3?s3Transport(createTransport("",""),c.region!,c.user,password):createTransport(c.user,password);
   const mobile=once.mobile;
   const stop=(error:Error)=>{upload.abort(error,true);download.abort(error,true)};
   if(mobile)mobile.onTimeout=stop;
@@ -49,7 +57,7 @@ export function connect(c:Config,password:string,saved?:Profile,createTransport:
   const send:Request=async(method,name,body,headers)=>{
     try{
       const reply=await wait(()=>raw(method,name,body,headers));
-      if([408,429,503,504].includes(reply.status))stop(Error("WebDAV HTTP "+reply.status));
+      if([408,429,503,504].includes(reply.status))stop(Error((s3?"S3":"WebDAV")+" HTTP "+reply.status));
       return reply;
     }catch(e){
       if(/超时|timed out|ETIMEDOUT/i.test(String(e)))stop(Error(String(e)));
@@ -57,6 +65,9 @@ export function connect(c:Config,password:string,saved?:Profile,createTransport:
     }
   };
   async function list(path:string,depth:string){
+    const allowed=(name:string,folder:boolean)=>path===prefix?
+      (folder?name==="tips-v1":payload.test(name)):!folder&&(!!markerId(name)||busyPattern.test(name));
+    if(s3)return listS3(send,path,allowed,validator);
     const body=new TextEncoder().encode('<propfind xmlns="DAV:"><prop><resourcetype/><getcontentlength/><getetag/></prop></propfind>');
     // A concurrent marker removal can invalidate a server's directory enumeration.
     // Only repeat the read. Never replay a mutation or treat an error as empty.
@@ -95,8 +106,7 @@ export function connect(c:Config,password:string,saved?:Profile,createTransport:
       const folder=prop.getElementsByTagNameNS("DAV:","collection").length>0;
       if(full===expected&&folder&&!self){self=true;continue}
       const name=full.slice(expected.length+1);
-      const allowed=path===prefix?(folder?name==="tips-v1":payload.test(name)):!folder&&(markerId(name)||busyPattern.test(name));
-      if(depth!=="1"||!full.startsWith(expected+"/")||!allowed)
+      if(depth!=="1"||!full.startsWith(expected+"/")||!allowed(name,folder))
         throw Error(tr("远程同步目录包含非同步项目：")+full+tr("。请移出该项目或改用独立目录。"));
       const size=Number(row.getElementsByTagNameNS("DAV:","getcontentlength")[0]?.textContent);
       const tag=validator(prop.getElementsByTagNameNS("DAV:","getetag")[0]?.textContent??undefined,size);
@@ -106,7 +116,7 @@ export function connect(c:Config,password:string,saved?:Profile,createTransport:
     return entries;
   }
   async function open(create=true){
-    if(!await list("","0"))throw Error(tr("请先在服务器上创建指定的父目录"));
+    if(!s3&&!await list("","0"))throw Error(tr("请先在服务器上创建指定的父目录"));
     let rows=await list(prefix,"1");
     if(!create&&!rows?.length)return;
     if(!rows){
@@ -114,7 +124,14 @@ export function connect(c:Config,password:string,saved?:Profile,createTransport:
       rows=await list(prefix,"1");
     }
     if(!rows)throw Error(tr("远程目录缺失"));
-    if(!rows.length)success(await send("MKCOL",prefix+"tips-v1/"),tr("创建索引目录"));
+    if(!rows.length){
+      const index=prefix+"tips-v1/";
+      if(s3){
+        // Keep the index visible if the first writer stops before publishing a tip.
+        const result=await send("PUT",index,new Uint8Array(),{"If-None-Match":"*"});
+        if(result.status!==412)success(result,tr("创建索引目录"));
+      }else success(await send("MKCOL",index),tr("创建索引目录"));
+    }
     else if(!rows.some(row=>row.name==="tips-v1"))throw Error(tr("缺少 v1 索引目录，拒绝写入"));
     await markers();
   }
@@ -163,7 +180,7 @@ export function connect(c:Config,password:string,saved?:Profile,createTransport:
       // this process leaves the marker intact; no other instance owns it.
       const remove=()=>once(new URL(prefix+key,root),"DELETE",undefined,undefined,true);
       try{
-        if(mobile&&!await mobile.drain())throw Error(tr("WebDAV 请求失败"));
+        if(mobile&&!await mobile.drain())throw Error(tr("服务器请求失败"));
         success(await gate.run(remove)??await remove(),tr("清除写入标记 ")+token);
       }catch(error){
         if(completed)throw error;
@@ -178,7 +195,13 @@ export function connect(c:Config,password:string,saved?:Profile,createTransport:
     for(const key of validators.keys())if(!listed.has(key))validators.delete(key);
     return new Map(rows.map(r=>[r.name,r.size]));
   }
-  async function inspect(){return (await Promise.all([inventory(),markers()]))[1]}
+  async function inspect(){
+    // Finish both listings before handing the mobile request slots to a new connection.
+    const [objects,index]=await Promise.allSettled([inventory(),markers()]);
+    if(objects.status==="rejected")throw objects.reason;
+    if(index.status==="rejected")throw index.reason;
+    return index.value;
+  }
   return {open,validators,listed,history,reader,transport,inventory,markers,exclusive,inspect,upload,download,learned,
     takeDiagnostic:()=>gate.takeDiagnostic()};
 }

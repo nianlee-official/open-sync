@@ -1,9 +1,9 @@
 {
   "id": "remote-sync",
   "name": "Remote Sync",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "minAppVersion": "1.11.4",
-  "description": "Sync notes and attachments both ways via WebDAV.",
+  "description": "Sync notes and attachments via WebDAV or S3.",
   "author": "NianLee",
   "isDesktopOnly": false
 }

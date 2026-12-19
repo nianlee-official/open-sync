@@ -2,7 +2,7 @@
 
 [English](README.md) · [下载最新版](https://github.com/nianlee-official/remote-sync/releases/latest)
 
-Remote Sync 是一款用于 **Obsidian 桌面版、Android 和 iOS 版** 的 WebDAV 双向同步插件。通过自己的服务器在多台设备之间同步笔记和附件，支持手动和自动同步。插件跟随 Obsidian 的语言设置，支持简体中文和英文。
+Remote Sync 支持在 **Obsidian 桌面版、Android 和 iOS 版**使用 WebDAV 或 S3 双向同步笔记和附件。支持手动和自动同步。插件跟随 Obsidian 的语言设置，支持简体中文和英文。
 
 插件按内容摘要打包存储文件。修改附件时，可以复用未发生变化的数据块。远端使用专用存储格式，请勿直接编辑其中的数据包，也不要将其他文件放入同步目录。
 
@@ -18,7 +18,19 @@ Remote Sync 是一款用于 **Obsidian 桌面版、Android 和 iOS 版** 的 Web
 2. 将插件文件夹复制或解压到仓库的 `.obsidian/plugins/` 目录。Android 和 iOS 上请使用能访问仓库隐藏配置目录的文件管理器或传输工具。确认其中有 `remote-sync/main.js` 和 `remote-sync/manifest.json`，避免多套一层文件夹。
 3. 重启 Obsidian，在「设置 → 第三方插件」中启用 **Remote Sync**。
 
-## 连接多台设备
+## 配置 S3
+
+1. 先创建存储桶，使用专用前缀。服务需支持强一致的列表和读取、SigV4、每页返回准确 `KeyCount` 的 ListObjectsV2、条件写入（`If-None-Match: *`）、读取和删除。为该前缀授予 `s3:ListBucket` 权限，为其下的对象授予 `s3:GetObject`、`s3:PutObject` 和 `s3:DeleteObject` 权限。
+2. 「存储类型」选择 S3，选择「寻址方式」，分别填写不含桶名的「服务端点」和「存储桶名称」。填写签名区域和单个远程文件夹名，例如 `research`。
+   - **Path Style**（新配置默认）：端点 `https://minio.example.org:9000/` 和桶名 `my-bucket` 组成 `https://minio.example.org:9000/my-bucket/`。使用 IP 地址时请选择此项。
+   - **Virtual Hosted Style**：端点 `https://s3.us-west-2.amazonaws.com/` 和桶名 `my-bucket` 组成 `https://my-bucket.s3.us-west-2.amazonaws.com/`。请确认该域名可解析且证书有效。
+   - 必须明确选择寻址方式并单独填写桶名。插件不会从地址推断桶名。端点中的代理路径会保留，等价路径编码（如 `/api/` 和 `/%61pi/`）不会重置同步基准。
+3. 输入 Access Key ID 和 Secret Access Key。暂不支持会话令牌。ID 保存在设置中，密钥优先使用系统加密存储，无法确认加密可用时仅在本次会话中保留。
+4. 点击「测试连接」只检查列表读取，不写入远端。在笔记最完整的设备上「保存」并「立即同步」，其他设备使用同一存储桶和目录。移动端请使用不重定向的 HTTPS 地址，同步完成前保持 Obsidian 在前台。切换同步目标后会重置本地同步基准。原有 WebDAV 配置默认继续使用 WebDAV。
+
+轮换 S3 密钥或切换寻址方式时，请保持端点、桶名和远程文件夹不变。请求地址变化时可能需要重新输入密钥。已有同步记录时，保存前会用新凭据只读核对远端历史。核对通过后保留同步基准，未同步的删除和修改会在下次同步时处理。无法核对时保留原配置，请检查网络、权限和存储桶地址后重试。
+
+## 配置 WebDAV
 
 1. 在笔记最完整的设备上打开插件设置。「服务器目录」填写已有的 WebDAV 父目录地址，例如 `https://dav.example.org/notes/`。
 2. 「远程文件夹」填写专用目录名，例如 `research`。插件可创建该目录。首次建立同步时请使用空目录，插件仅接受自身的 v1 数据格式。
@@ -39,7 +51,7 @@ Remote Sync 是一款用于 **Obsidian 桌面版、Android 和 iOS 版** 的 Web
 
 上传失败后，本机会记录服务器确认新建（HTTP 201）且读回校验通过的附件块摘要。后续同步成功且远端只有一个版本分支时，自动回收会核对远端历史和块内容，再删除未被引用的块。旧版遗留的块，或应用在保存记录前被终止时上传的块，仍可能保留。
 
-移动端仅经过隔离模拟测试。WebDAV 方法透传、重定向、TLS、内存占用、系统密钥、文件权限和后台行为仍需真机验证。移动宿主会先完整缓冲响应，插件随后才检查 8 MiB 上限。
+移动端仅经过隔离模拟测试。S3 签名请求头、WebDAV 方法透传、重定向、TLS、内存占用、系统密钥、文件权限和后台行为仍需真机验证。移动宿主会先完整缓冲响应，插件随后才检查 8 MiB 上限。
 
 ## 同步范围与冲突
 

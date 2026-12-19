@@ -60,7 +60,6 @@ export async function pack(parents: string[], files: Files, base?: View, snapsho
   const {pages,snapshot:encoded}=await encodeSnapshot(snapshot,!files.size);
   if(encoded)header.snapshot=encoded;
   const uploads = new Map<string,Bytes>();
-  const unique = new Set<string>();
   const offsets = new Map<string, number>();
   const chunks: Bytes[] = [];
   let total = 0;
@@ -68,7 +67,6 @@ export async function pack(parents: string[], files: Files, base?: View, snapsho
     validPath(path);
     const bytes = files.get(path)!;
     const hash = hashes?.get(path) ?? await digest(bytes);
-    unique.add(hash);
     if (bytes.byteLength >= SPLIT_AT) {
       const prev = base?.files.get(path);
       const old = base?.layouts.get(path);
@@ -100,7 +98,7 @@ export async function pack(parents: string[], files: Files, base?: View, snapsho
   for (const chunk of chunks) { bytes.set(chunk, pos); pos += chunk.length; }
   if (bytes.length > 2 * 1024 * 1024 || files.size > 128) throw new Error(tr("数据包超出 2 MiB 或 128 个文件限制"));
   const id = await digest(bytes);
-  return { id, bytes, unique: unique.size, dataBytes: total, uploads, pages, header };
+  return { id, bytes, uploads, pages, header };
 }
 
 export async function unpack(id: string, bytes: Bytes): Promise<Commit> {
@@ -336,7 +334,9 @@ export class History {
     }
     const skipped=seen.size;
     const covered=new Set(seen);
-    if(anchor)ancestors.set(anchor,covered);
+    // Descendants inherit the entire snapshot through its anchor. Keep one
+    // shared coverage set instead of copying it into every later commit.
+    if(anchor)ancestors.set(anchor,new Set());
     const gc=checkpoint&&this.cache.get(checkpoint)!.header.entries.length===0;
     let branched = false;
     const visit = async (id: string, depth: number) => {
@@ -359,17 +359,19 @@ export class History {
       // Only branches rooted before GC may legitimately reference reclaimed blocks.
       if(gc&&checkpoint&&!prior.has(checkpoint)&&item.header.parents.some(p=>covered.has(p)||late.has(p)))
         late.add(id);
+      const inheritsSnapshot=anchor!==undefined&&prior.has(anchor);
+      const superseded=(v:{id:string})=>prior.has(v.id)||(inheritsSnapshot&&covered.has(v.id));
       ancestors.set(id, prior);
       seen.add(id);
       // Retire only spellings in the confirmed ancestry. Concurrent edits survive.
       for(const alias of [...item.header.caseMerge??[],...item.header.removed??[]]){
         deleted.add(alias);
-        const concurrent=(changes.get(alias)??[]).filter(v=>!prior.has(v.id));
+        const concurrent=(changes.get(alias)??[]).filter(v=>!superseded(v));
         if(concurrent.length)changes.set(alias,concurrent);
         else changes.delete(alias);
       }
       for (const e of item.header.entries) {
-        const other = (changes.get(e.path) || []).filter(v => !prior.has(v.id));
+        const other = (changes.get(e.path) || []).filter(v=>!superseded(v));
         other.push({ id, entry:e });
         changes.set(e.path, other);
       }

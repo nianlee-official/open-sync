@@ -1,5 +1,5 @@
 import {tr} from "./i18n.ts";
-import {busyPattern,markerId,removable,recordName,pageName} from "./objects.ts";
+import {busyPattern,markerId,removable,pageName} from "./objects.ts";
 import {blockName} from "./blocks.ts";
 import {digest,fresh,json,success} from "./dav.ts";
 import {parallel} from "./pool.ts";
@@ -12,9 +12,12 @@ function verify(before:View,after:View,tip:string){
      after.deleted.size!==before.deleted.size||[...before.deleted].some(p=>!after.deleted.has(p))||
      after.missing.size||after.conflicts.size||after.hashes.size!==before.hashes.size||
      [...before.hashes].some(([p,h])=>after.hashes.get(p)!==h)||
-     [...before.seen].some(id=>!after.seen.has(id)))throw Error(tr("远程版本或校验结果变化，请重新扫描"));
+     before.seen.size>after.seen.size)throw Error(tr("远程版本或校验结果变化，请重新扫描"));
+  for(const id of before.seen)if(!after.seen.has(id))throw Error(tr("远程版本或校验结果变化，请重新扫描"));
 }
-export async function reclaim(server:Server,tips:string[],check:()=>void,target:string,preview?:Preview,automatic=false,incremental=false,source?:Server,orphans:readonly string[]=[]):Promise<Preview>{
+type Scan={target:string,markers:string[],preview?:Preview,automatic?:boolean,incremental?:boolean,source?:Server,orphans?:readonly string[]};
+export async function reclaim(server:Server,tips:string[],check:()=>void,scan:Scan):Promise<Preview>{
+  const {target,markers,preview,automatic,incremental,source,orphans=[]}=scan;
   const inventory=await server.inventory();
   function seed(reader:History){
     if(!incremental||!source)return;
@@ -22,13 +25,12 @@ export async function reclaim(server:Server,tips:string[],check:()=>void,target:
   }
   const reader=server.reader();
   seed(reader);
-  const view=await reader.view(true);
+  const view=await reader.view(true,markers);
   if(tips.some(id=>!view.seen.has(id)))throw Error(tr("远程历史不完整"));
   if(view.missing.size)throw Error(tr("迟到附件的数据块缺失，请先恢复附件再回收历史"));
   if(view.conflicts.size||view.tips.length>1)throw Error(tr("远程存在冲突或多个分支，暂时无法回收"));
   if(automatic&&(tips.length!==1||view.tips[0]!==tips[0]))throw Error(tr("远程已变化"));
 
-  const markers=await server.markers();
   const keep=new Set(view.origins.values());
   const live=new Set([...view.layouts.values()].flatMap(l=>l.objects.map(blockName)));
   const repacked=new Map<string,string>();
@@ -41,10 +43,12 @@ export async function reclaim(server:Server,tips:string[],check:()=>void,target:
   if(reuse)keep.add(reuse);
   // Only consider payloads proven to belong to this published history.
   // Unpublished uploads require separate local evidence below.
-  for(const id of view.seen){
+  // The snapshot may cover years of commits already removed from storage.
+  for(const name of inventory.keys()){
+    if(!name.startsWith("c-"))continue;
+    const id=name.slice(2,-4);
+    if(!view.seen.has(id))continue;
     check();
-    const name=recordName(id);
-    if(!inventory.has(name))continue;
     const item=reader.cache.get(id)??await unpack(id,success(await server.transport("GET",name),tr("读取历史")).bytes);
     const entries=item.header.entries;
     // Commit reachability, not the set of recently edited paths, determines liveness.

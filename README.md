@@ -2,13 +2,13 @@
 
 [简体中文](README.zh-CN.md) · [Download the latest release](https://github.com/nianlee-official/remote-sync/releases/latest)
 
-Sync notes and attachments between **Obsidian desktop, Android and iOS** vaults using a WebDAV server you control. Sync manually or automatically while Obsidian is open. The plugin follows Obsidian’s language setting and supports English and Chinese.
+Sync notes and attachments using **WebDAV or S3 on desktop, Android and iOS**. Sync manually or automatically while Obsidian is open. The plugin follows Obsidian’s language setting and supports English and Chinese.
 
 Remote Sync stores files in content-addressed packs. It can reuse unchanged blocks when an attachment changes. The remote directory is a private sync store, not a folder of Markdown files you can edit directly.
 
 ## Before you start
 
-- Use Obsidian 1.11.4 or later and a WebDAV account that can list, read, create and delete files and directories.
+- Use Obsidian 1.11.4 or later. For WebDAV, use an account that can list, read, create and delete files and directories.
 - Use HTTPS. HTTP is allowed and exposes credentials and content in transit. Remote Sync does not provide end-to-end encryption. On mobile, use a trusted final URL without redirects. The host may follow redirects before the plugin can check where your credentials go.
 - **Back up your vault first.** Deleting a synced file also deletes unchanged copies on other devices. The plugin does not keep recovery copies. It periodically removes unreferenced data.
 
@@ -18,7 +18,19 @@ Remote Sync stores files in content-addressed packs. It can reuse unchanged bloc
 2. Place the folder or extract the archive in the vault’s `.obsidian/plugins/` directory. On Android and iOS, use a file manager or transfer tool that can access the vault’s hidden configuration folder. Check that `remote-sync/main.js` and `remote-sync/manifest.json` are directly inside it.
 3. Restart Obsidian and enable **Remote Sync** under **Settings → Community plugins**.
 
-## Connect your devices
+## S3 setup
+
+1. Create a bucket first. Use a dedicated prefix with strongly consistent listing and reads. The service must support SigV4, ListObjectsV2 with an accurate `KeyCount` on each page, conditional PUT (`If-None-Match: *`), GET and DELETE. Allow `s3:ListBucket` for the prefix and `s3:GetObject`, `s3:PutObject` and `s3:DeleteObject` for its objects.
+2. Select **S3** and an **Addressing style**. Enter the **Endpoint** without the bucket name, the **Bucket name**, the signing **Region** and one **Remote folder** name such as `research`.
+   - **Path Style** (default for new configurations) combines `https://minio.example.org:9000/` and `my-bucket` into `https://minio.example.org:9000/my-bucket/`. Use this for IP endpoints.
+   - **Virtual Hosted Style** combines `https://s3.us-west-2.amazonaws.com/` and `my-bucket` into `https://my-bucket.s3.us-west-2.amazonaws.com/`. Check that DNS and TLS cover the resulting hostname.
+   - Both the addressing style and bucket name are required. The plugin never infers the bucket from the URL. Proxy paths are preserved, and equivalent encodings such as `/api/` and `/%61pi/` share the same sync baseline.
+3. Enter **Access Key ID** and **Secret Access Key**. Session tokens are unsupported. The ID is saved in settings. The secret uses encrypted storage when available and otherwise stays in memory for this session.
+4. Select **Test connection** to check listing without writing. **Save**, then **Sync now** on the most complete vault first. Use the same bucket and folder on other devices. On mobile, use the final HTTPS endpoint without redirects and keep Obsidian in the foreground until sync completes. Switching targets resets the local sync baseline. Existing WebDAV settings default to WebDAV.
+
+When rotating S3 keys or switching addressing styles, keep the endpoint, bucket and remote folder unchanged. A change in request URL may require re-entering the secret. If you have synced before, saving checks the remote history with the new credentials using read-only requests. A successful check preserves the baseline so pending deletions and edits are processed on the next sync. If verification fails, the old settings remain in place. Check connectivity, permissions and the bucket URL before retrying.
+
+## WebDAV setup
 
 1. Start on the device with the most complete copy. In **Remote Sync**, enter the existing WebDAV parent URL in **Server folder**, for example `https://dav.example.org/notes/`.
 2. In **Remote folder**, choose a dedicated folder name such as `research`. The plugin can create it. Use an empty folder for a new sync group. The plugin accepts only its own v1 format.
@@ -39,7 +51,7 @@ A writer’s `write-*.busy` marker blocks cleanup. A `gc-*.busy` marker blocks b
 
 After an upload fails, this device records the hashes of attachment blocks that WebDAV confirmed as newly created (HTTP 201) and that passed read-back verification. After a successful sync with a single remote tip, automatic cleanup checks the remote history and block contents before removing unused blocks. Older leftovers and uploads interrupted before the device saved this evidence can remain.
 
-Mobile support has been tested in isolated simulations only. WebDAV method forwarding, redirects, TLS, memory use, key storage, file permissions and background behavior still need testing on physical devices. Mobile responses are buffered by the host before the 8 MiB size check.
+Mobile support has been tested in isolated simulations only. S3 signature headers, WebDAV method forwarding, redirects, TLS, memory use, key storage, file permissions and background behavior still need testing on physical devices. Mobile responses are buffered by the host before the 8 MiB size check.
 
 ## Scope and conflicts
 
