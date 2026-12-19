@@ -483,7 +483,7 @@ export default class Sync extends Plugin {
         dialog.contentEl.createEl("p",{text:tr("其他设备同步后也会删除未修改的对应文件。请确认本地目录可正常访问。插件不会保留副本。")});
         dialog.contentEl.createEl("pre",{cls:"open-sync-deletions",text:e.paths.join("\n")});
         new Setting(dialog.contentEl).addButton(b=>{
-          b.setDestructive?.();
+          b.setDestructive();
           b.setButtonText(tr("确认删除并同步")).onClick(()=>{
             dialog.close();
             if(this.state.config!==config||this.busy){new Notice(tr("请重新同步并核对删除范围"));return}

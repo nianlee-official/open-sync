@@ -15,7 +15,7 @@ Open Sync stores files in content-addressed packs. It can reuse unchanged blocks
 ## Before you start
 
 - The plugin follows Obsidian’s language setting and supports English and Chinese.
-- Use Obsidian 1.11.4 or later. For WebDAV, use an account that can list, read, create and delete files and directories.
+- Use Obsidian 1.13.0 or later. For WebDAV, use an account that can list, read, create and delete files and directories.
 - Use HTTPS. HTTP is allowed and exposes credentials and content in transit. Open Sync does not provide end-to-end encryption. On mobile, use a trusted final URL without redirects. The host may follow redirects before the plugin can check where your credentials go.
 - **Back up your vault first.** Deleting a synced file also deletes unchanged copies on other devices. The plugin does not keep recovery copies. It periodically removes unreferenced data.
 

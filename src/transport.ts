@@ -16,9 +16,10 @@ export const desktopTransport:Transport=(user,password)=>{
     // Each connection is confined to one validated root and protocol.
     if(!client){
       const {Platform}=await import("obsidian");
-      if(!Platform.isDesktop)throw Error(tr("服务器请求失败"));
-      auth=user?{Authorization:"Basic "+Buffer.from(user+":"+password).toString("base64")}:{};
-      client=url.protocol==="https:"?import("node:https"):import("node:http");
+      if(Platform.isDesktop){
+        auth=user?{Authorization:"Basic "+Buffer.from(user+":"+password).toString("base64")}:{};
+        client=url.protocol==="https:"?import("node:https"):import("node:http");
+      }else throw Error(tr("服务器请求失败"));
     }
     const http=await client;
     return new Promise<Reply>((resolve,reject)=>{
