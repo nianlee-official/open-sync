@@ -5,7 +5,7 @@ export function retention(value?:number){
   return value!==undefined&&Number.isInteger(value)&&value>=1&&value<=5000?value:500;
 }
 export function logPath(vault:Vault){
-  return vault.configDir+"/plugins/remote-sync/sync.log";
+  return vault.configDir+"/plugins/open-sync/sync.log";
 }
 export async function readLog(vault:Vault){
   const path=logPath(vault);

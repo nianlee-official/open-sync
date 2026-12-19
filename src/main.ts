@@ -17,7 +17,7 @@ const defaults:Config={url:"",user:"",remote:"",auto:false};
 
 const validInterval=(minutes:number)=>Number.isInteger(minutes)&&minutes>=1&&minutes<=1440;
 class RemoteChanged extends Error{}
-const lifecycle=Symbol.for("remote-sync.lifecycle");
+const lifecycle=Symbol.for("open-sync.lifecycle");
 type Warm={timer:ReturnType<typeof expire>,target:string,data:ReturnType<History["seed"]>,tags:Map<string,string>};
 type Owner=MobileOwner & {warm?:Warm,active?:Sync,pending?:Promise<void>};
 const isProtected=(vault:Plugin["app"]["vault"],path:string)=>
@@ -125,7 +125,7 @@ export default class Sync extends Plugin {
         saved=JSON.parse(await adapter.read(this.dataPath));
         if(!saved||typeof saved!=="object")throw Error();
       }
-    }catch{throw Error(tr("读取或解析 Remote Sync 同步状态失败，已停止加载以保护同步基准"))}
+    }catch{throw Error(tr("读取或解析 Open Sync 同步状态失败，已停止加载以保护同步基准"))}
     if(!this.alive())return;
     this.state.config={...defaults,remote:this.app.vault.getName().normalize("NFC")};
     if(saved?.schema===1&&saved.config?.url===""&&saved.logLimit){
@@ -181,7 +181,7 @@ export default class Sync extends Plugin {
       }));
       dialog.open();
     }});
-    this.addRibbonIcon("refresh-cw",tr("Remote Sync · 立即同步"),()=>this.run());
+    this.addRibbonIcon("refresh-cw",tr("Open Sync · 立即同步"),()=>this.run());
     if(mobile){
       this.hidden=document.hidden;
       this.registerDomEvent(document,"visibilitychange",()=>{
@@ -433,7 +433,7 @@ export default class Sync extends Plugin {
     let summary=tr("同步中止");
     try{
       const c=this.state.config;
-      if(!c.url)throw Error(tr("请先在 Remote Sync 设置中配置服务器"));
+      if(!c.url)throw Error(tr("请先在 Open Sync 设置中配置服务器"));
       if(this.unverified)await this.store({...this.state,schema:1});
       if(!this.server||full||this.server.history.hasMissing()){
         const server=await this.login(c,"");
@@ -472,7 +472,7 @@ export default class Sync extends Plugin {
         (result.deleted?tr("，删除 ")+result.deleted:"");
       this.check();
       if(!quiet||result.deleted||result.up||result.down||result.conflicts||result.skipped)
-        new Notice("Remote Sync "+summary+(report.issues.length?"\n"+(report.issues.find(line=>line.startsWith(tr("跳过")))??report.issues[0])+tr("\n可在命令面板查看同步日志"):""),10000);
+        new Notice("Open Sync "+summary+(report.issues.length?"\n"+(report.issues.find(line=>line.startsWith(tr("跳过")))??report.issues[0])+tr("\n可在命令面板查看同步日志"):""),10000);
       completed=!result.conflicts;
       flush ||= !result.up&&!result.down&&(!result.deleted||this.published);
       return result;
@@ -503,7 +503,7 @@ export default class Sync extends Plugin {
         try{await this.store({...this.state,schema:1})}
         catch{new Notice(tr("同步状态写入失败，下次同步前将重新校验"))}
       }
-      new Notice(tr("Remote Sync 同步中止：")+message(e),12000);
+      new Notice(tr("Open Sync 同步中止：")+message(e),12000);
     }
     finally{
       try{

@@ -1,14 +1,14 @@
-# Remote Sync
+# Open Sync
 
-[简体中文](README.zh-CN.md) · [Download the latest release](https://github.com/nianlee-official/remote-sync/releases/latest)
+[简体中文](README.zh-CN.md) · [Download the latest release](https://github.com/nianlee-official/open-sync/releases/latest)
 
-Remote Sync is a community plugin for Obsidian that syncs notes and attachments both ways through your own **WebDAV server or S3-compatible storage**. Sync manually or automatically on desktop, Android and iOS. If two devices edit the same file, sync pauses for that file so you can choose which version to keep.
+Open Sync is a community plugin for Obsidian that syncs notes and attachments both ways through your own **WebDAV server or S3-compatible storage**. Sync manually or automatically on desktop, Android and iOS. If two devices edit the same file, sync pauses for that file so you can choose which version to keep.
 
-Remote Sync stores files in content-addressed packs. It can reuse unchanged blocks when an attachment changes. The remote directory is a private sync store, not a folder of Markdown files you can edit directly.
+Open Sync stores files in content-addressed packs. It can reuse unchanged blocks when an attachment changes. The remote directory is a private sync store, not a folder of Markdown files you can edit directly.
 
 ## Network access and privacy
 
-- Remote Sync is free and requires no account with the plugin developer. You need access to a WebDAV server or S3 bucket. Your provider may require an account and charge for storage, requests or data transfer.
+- Open Sync is free and requires no account with the plugin developer. You need access to a WebDAV server or S3 bucket. Your provider may require an account and charge for storage, requests or data transfer.
 - Connection tests list the configured remote folder. Manual and automatic sync send file contents, paths, hashes and sync history to the configured storage service. Cleanup removes unused objects there.
 - The plugin sends no analytics or telemetry. Sync logs stay in the vault and may include file names. The plugin does not access files outside the vault.
 
@@ -16,14 +16,14 @@ Remote Sync stores files in content-addressed packs. It can reuse unchanged bloc
 
 - The plugin follows Obsidian’s language setting and supports English and Chinese.
 - Use Obsidian 1.11.4 or later. For WebDAV, use an account that can list, read, create and delete files and directories.
-- Use HTTPS. HTTP is allowed and exposes credentials and content in transit. Remote Sync does not provide end-to-end encryption. On mobile, use a trusted final URL without redirects. The host may follow redirects before the plugin can check where your credentials go.
+- Use HTTPS. HTTP is allowed and exposes credentials and content in transit. Open Sync does not provide end-to-end encryption. On mobile, use a trusted final URL without redirects. The host may follow redirects before the plugin can check where your credentials go.
 - **Back up your vault first.** Deleting a synced file also deletes unchanged copies on other devices. The plugin does not keep recovery copies. It periodically removes unreferenced data.
 
 ## Manual installation
 
-1. Download `remote-sync.zip` from [Releases](https://github.com/nianlee-official/remote-sync/releases). Android and iOS require Remote Sync 1.1.0 or later.
-2. Place the folder or extract the archive in the vault’s `.obsidian/plugins/` directory. On Android and iOS, use a file manager or transfer tool that can access the vault’s hidden configuration folder. Check that `remote-sync/main.js` and `remote-sync/manifest.json` are directly inside it.
-3. Restart Obsidian and enable **Remote Sync** under **Settings → Community plugins**.
+1. Download `open-sync.zip` from [Releases](https://github.com/nianlee-official/open-sync/releases).
+2. Place the folder or extract the archive in the vault’s `.obsidian/plugins/` directory. On Android and iOS, use a file manager or transfer tool that can access the vault’s hidden configuration folder. Check that `open-sync/main.js` and `open-sync/manifest.json` are directly inside it.
+3. Restart Obsidian and enable **Open Sync** under **Settings → Community plugins**.
 
 ## S3 setup
 
@@ -33,13 +33,13 @@ Remote Sync stores files in content-addressed packs. It can reuse unchanged bloc
    - **Virtual Hosted Style** combines `https://s3.us-west-2.amazonaws.com/` and `my-bucket` into `https://my-bucket.s3.us-west-2.amazonaws.com/`. Check that DNS and TLS cover the resulting hostname.
    - Both the addressing style and bucket name are required. The plugin never infers the bucket from the URL. Proxy paths are preserved, and equivalent encodings such as `/api/` and `/%61pi/` share the same sync baseline.
 3. Enter **Access Key ID** and **Secret Access Key**. Session tokens are unsupported. The ID is saved in settings. The secret uses encrypted storage when available and otherwise stays in memory for this session.
-4. Select **Test connection** to check listing without writing. **Save**, then **Sync now** on the most complete vault first. Use the same bucket and folder on other devices. On mobile, use the final HTTPS endpoint without redirects and keep Obsidian in the foreground until sync completes. Switching targets resets the local sync baseline. Existing WebDAV settings default to WebDAV.
+4. Select **Test connection** to check listing without writing. **Save**, then **Sync now** on the most complete vault first. Use the same bucket and folder on other devices. On mobile, use the final HTTPS endpoint without redirects and keep Obsidian in the foreground until sync completes. Switching targets resets the local sync baseline.
 
 When rotating S3 keys or switching addressing styles, keep the endpoint, bucket and remote folder unchanged. A change in request URL may require re-entering the secret. If you have synced before, saving checks the remote history with the new credentials using read-only requests. A successful check preserves the baseline so pending deletions and edits are processed on the next sync. If verification fails, the old settings remain in place. Check connectivity, permissions and the bucket URL before retrying.
 
 ## WebDAV setup
 
-1. Start on the device with the most complete copy. In **Remote Sync**, enter the existing WebDAV parent URL in **Server folder**, for example `https://dav.example.org/notes/`.
+1. Start on the device with the most complete copy. In **Open Sync**, enter the existing WebDAV parent URL in **Server folder**, for example `https://dav.example.org/notes/`.
 2. In **Remote folder**, choose a dedicated folder name such as `research`. The plugin can create it. Use an empty folder for a new sync group. The plugin accepts only its own v1 format.
 3. Enter your username and password, then select **Test connection** to check read access with the current inputs. This leaves your settings and the server unchanged. Select **Save** to save locally. If the plugin cannot verify encrypted storage and read the password back, it uses the password in memory for this session. Enter it again and save after reloading. Auto sync on mobile waits for credentials.
 4. Select **Sync now**. Review **Log details** before connecting another device. On each additional device, use the same URL and folder name. A fresh local vault avoids merging unrelated files.
@@ -56,7 +56,7 @@ After 30 seconds the plugin reports a timeout. The device may still be sending a
 
 A writer’s `write-*.busy` marker blocks cleanup. A `gc-*.busy` marker blocks both writes and cleanup. The plugin keeps its marker until outstanding requests finish and it can confirm that the changes are no longer pending. If the app is killed or the outcome is unknown, a marker can remain indefinitely. **Do not delete markers or packs by hand.** Full sync cannot clear a leftover marker. If the busy warning persists, pause sync on all devices, back up each vault separately and ask the server administrator to check pending operations and server logs.
 
-After an upload fails, this device records the hashes of attachment blocks that WebDAV confirmed as newly created (HTTP 201) and that passed read-back verification. After a successful sync with a single remote tip, automatic cleanup checks the remote history and block contents before removing unused blocks. Older leftovers and uploads interrupted before the device saved this evidence can remain.
+After an upload fails, this device records the hashes of attachment blocks that WebDAV confirmed as newly created (HTTP 201) and that passed read-back verification. After a successful sync with a single remote tip, automatic cleanup checks the remote history and block contents before removing unused blocks. Blocks without a creation record may remain on the server if the app closes before saving the record.
 
 Mobile support has been tested in isolated simulations only. S3 signature headers, WebDAV method forwarding, redirects, TLS, memory use, key storage, file permissions and background behavior still need testing on physical devices. Mobile responses are buffered by the host before the 8 MiB size check.
 
@@ -70,7 +70,7 @@ If one device deletes a file while another edits it, the edit survives. If both 
 
 ## Support
 
-[Report a problem on GitHub](https://github.com/nianlee-official/remote-sync/issues). Include the plugin version, Obsidian version, platform, storage type and steps to reproduce. Remove credentials, private URLs, file names and note contents from logs or screenshots before sharing.
+[Report a problem on GitHub](https://github.com/nianlee-official/open-sync/issues). Include the plugin version, Obsidian version, platform, storage type and steps to reproduce. Remove credentials, private URLs, file names and note contents from logs or screenshots before sharing.
 
 ## Build from source
 
@@ -81,7 +81,7 @@ npm ci
 npm run build
 ```
 
-Copy `dist/remote-sync/` into your vault's plugin directory. Run `npm run check` for type checking alone.
+Copy `dist/open-sync/` into your vault's plugin directory. Run `npm run check` for type checking alone.
 
 ## License
 

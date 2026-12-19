@@ -15,6 +15,6 @@ await build({
   target: "es2020",
   supported: { "dynamic-import": false },
   external: ["obsidian", "node:http", "node:https", "node:timers"],
-  outfile: "dist/remote-sync/main.js",
+  outfile: "dist/open-sync/main.js",
 });
-await copyFile("manifest.json", "dist/remote-sync/manifest.json");
+await copyFile("manifest.json", "dist/open-sync/manifest.json");
