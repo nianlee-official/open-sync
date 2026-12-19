@@ -1,7 +1,7 @@
 import {tr} from "./i18n.ts";
 import {busyPattern,markerId,removable,recordName,pageName} from "./objects.ts";
 import {blockName} from "./blocks.ts";
-import {digest,json,success} from "./dav.ts";
+import {digest,fresh,json,success} from "./dav.ts";
 import {parallel} from "./pool.ts";
 import {unpack,pack,type View,type History} from "./history.ts";
 import type {connect} from "./server.ts";
@@ -14,7 +14,7 @@ function verify(before:View,after:View,tip:string){
      [...before.hashes].some(([p,h])=>after.hashes.get(p)!==h)||
      [...before.seen].some(id=>!after.seen.has(id)))throw Error(tr("远程版本或校验结果变化，请重新扫描"));
 }
-export async function reclaim(server:Server,tips:string[],check:()=>void,target:string,preview?:Preview,automatic=false,incremental=false,source?:Server):Promise<Preview>{
+export async function reclaim(server:Server,tips:string[],check:()=>void,target:string,preview?:Preview,automatic=false,incremental=false,source?:Server,orphans:readonly string[]=[]):Promise<Preview>{
   const inventory=await server.inventory();
   function seed(reader:History){
     if(!incremental||!source)return;
@@ -40,7 +40,7 @@ export async function reclaim(server:Server,tips:string[],check:()=>void,target:
     reader.cache.get(view.checkpoint)?.header.entries.length===0?view.checkpoint:undefined;
   if(reuse)keep.add(reuse);
   // Only consider payloads proven to belong to this published history.
-  // Unpublished uploads, foreign files and local backups are never candidates.
+  // Unpublished uploads require separate local evidence below.
   for(const id of view.seen){
     check();
     const name=recordName(id);
@@ -77,6 +77,15 @@ export async function reclaim(server:Server,tips:string[],check:()=>void,target:
       if(!live.has(key)&&inventory.has(key)){blocks.add(key);affected=true}
     }
     if(!keep.has(id))obsolete.add(name);
+  }
+  // Only a full, exclusive pass can consume local creation receipts.
+  if(automatic&&!incremental)for(const hash of orphans){
+    check();
+    const key=blockName(hash);
+    if(!inventory.has(key)||live.has(key)||blocks.has(key))continue;
+    const read=success(await server.transport("GET",key,undefined,fresh),tr("读取历史"));
+    if(await digest(read.bytes)!==hash)throw Error(tr("远程版本或校验结果变化，请重新扫描"));
+    blocks.add(key);
   }
   if(incremental&&!affected&&!reuse)return {target,signature:"",count:0,bytes:0};
   for(const n of markers){

@@ -22,4 +22,5 @@ export async function verifiedPut(send: Request, name: string, bytes: Bytes) {
   if (put.status !== 412) success(put, "create object");
   const read = success(await send("GET", name, undefined, fresh), "verify object");
   if (await digest(read.bytes) !== await digest(bytes)) throw new Error("Stored object differs");
+  return put.status === 201;
 }

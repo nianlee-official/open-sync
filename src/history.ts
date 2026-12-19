@@ -151,6 +151,7 @@ export class History {
   list: Listing;
   cache = new Map<string, Commit>();
   private blocks = new BlockReader();
+  readonly createdBlocks = new Set<string>();
   private latest?: View;
   private discovery?: string;
 
@@ -505,7 +506,7 @@ export class History {
   async stage(record: Awaited<ReturnType<typeof pack>>,limit=3) {
     await parallel([...record.pages],limit,async ([id,page])=>verifiedPut(this.send,pageName(id),page));
     await parallel([...record.uploads],limit,async ([id,body])=>{
-      await verifiedPut(this.send,blockName(id),body);
+      if(await verifiedPut(this.send,blockName(id),body))this.createdBlocks.add(id);
       this.blocks.remember(id,body);
     });
     await verifiedPut(this.send, recordName(record.id), record.bytes);

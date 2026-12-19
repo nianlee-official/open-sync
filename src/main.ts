@@ -21,7 +21,7 @@ type Warm={timer:ReturnType<typeof expire>,target:string,data:ReturnType<History
 type Owner=MobileOwner & {warm?:Warm,active?:Sync,pending?:Promise<void>};
 const isProtected=(vault:Plugin["app"]["vault"],path:string)=>
   (path.toLowerCase()+"/").startsWith(vault.configDir.toLowerCase()+"/");
-type State={maintenance?:{checked:number,pending:boolean},logLimit?:number,config:Config,base:[string,string][],tips:string[],profiles?:Record<string,Profile>};
+type State={orphans?:string[],maintenance?:{checked:number,pending:boolean},logLimit?:number,config:Config,base:[string,string][],tips:string[],profiles?:Record<string,Profile>};
 // SecretStorage limits the entire ID, including the prefix, to 64 characters.
 const secret=async(c:Config)=>"webdav-"+(await digest(utf8(JSON.stringify([validate(c),c.user])))).slice(0,56);
 const message=(e:unknown)=>e instanceof Error?e.message:String(e);
@@ -114,6 +114,7 @@ export default class Sync extends Plugin {
     if(saved?.schema===1&&saved.config?.url===""&&saved.logLimit){
       this.state.logLimit=retention(saved.logLimit);
     }else if(saved!=null&&saved.schema===1&&saved.config?.remote&&
+      (saved.orphans===undefined||(Array.isArray(saved.orphans)&&saved.orphans.every((h:unknown)=>typeof h==="string"&&/^[a-f0-9]{64}$/.test(h))))&&
       Array.isArray(saved.base)&&Array.isArray(saved.tips)&&
       (saved.maintenance===undefined||(typeof saved.maintenance?.pending==="boolean"&&
         Number.isSafeInteger(saved.maintenance.checked)&&saved.maintenance.checked>=-1))){
@@ -274,7 +275,7 @@ export default class Sync extends Plugin {
     const view=this.server!.history.confirmedView();
     const prior=this.state.maintenance;
     const checked=Math.max(view.gcHeight,prior?.checked??0);
-    const full=prior?.checked===-1||(this.published&&view.seen.size-checked>=100);
+    const full=!!this.state.orphans?.length||prior?.checked===-1||(this.published&&view.seen.size-checked>=100);
     if(!full&&!prior?.pending)return;
     if(!full&&!flush&&!this.replacedAttachment&&!this.server!.history.cleanupDue())return;
     if(view.tips.length!==1||view.missing.size||view.conflicts.size||this.conflicts.size)return;
@@ -294,9 +295,9 @@ export default class Sync extends Plugin {
         await this.store(intent);
         this.state=intent;
       }
-      const result=await server.exclusive(true,()=>reclaim(server,this.state.tips,()=>this.check(),"automatic",undefined,true,incremental,this.server));
+      const result=await server.exclusive(true,()=>reclaim(server,this.state.tips,()=>this.check(),"automatic",undefined,true,incremental,this.server,this.state.orphans));
       const tips=result.count?server.history.confirmedView().tips:this.state.tips;
-      const next={...this.state,schema:1,tips,maintenance:{checked,pending:false}};
+      const next={...this.state,schema:1,orphans:undefined,tips,maintenance:{checked,pending:false}};
       await this.store(next);
       this.state=next;
       if(result.count)this.server=server;
@@ -369,7 +370,7 @@ export default class Sync extends Plugin {
         c.user&&this.session?.key===key?this.session:undefined;
       const same=old.url===c.url&&old.user===c.user&&old.remote===c.remote;
       const trimLog=logLimit<this.logLimit;
-      const next={schema:1,maintenance:same?this.state.maintenance:undefined,logLimit,config:{...c},base:same?this.state.base:[],tips:same?this.state.tips:[],
+      const next={schema:1,orphans:same?this.state.orphans:undefined,maintenance:same?this.state.maintenance:undefined,logLimit,config:{...c},base:same?this.state.base:[],tips:same?this.state.tips:[],
         profiles:this.state.profiles};
       await this.store(next);
       this.profileKey=key;
@@ -489,6 +490,20 @@ export default class Sync extends Plugin {
       }
     }
   }
+  private async trackUploads(history:History,write:()=>Promise<void>){
+    try{
+      await write();
+    }catch(error){
+      // A failed publish can still have reached the server. Only GC may
+      // decide whether these verified creations are actually unreachable.
+      if(history.createdBlocks.size&&this.alive()){
+        const orphans=[...new Set([...this.state.orphans??[],...history.createdBlocks])];
+        this.state={...this.state,orphans};
+        await this.store({...this.state,schema:1});
+      }
+      throw error;
+    }finally{history.createdBlocks.clear()}
+  }
   async resolveFile(file:TFile){
     const path=file.path,expected=this.conflicts.get(path);
     if(isProtected(this.app.vault,path))throw Error(tr("禁止发布配置目录内的文件"));
@@ -510,13 +525,13 @@ export default class Sync extends Plugin {
         if(await history.view(false,names)!==view)throw Error(tr("远程已更新，请重新同步"));
         this.check();
         if(isProtected(vault,path)||file.path!==path)throw Error(tr("文件超出同步范围"));
-        await history.resolve(view,p,bytes,async()=>{
+        await this.trackUploads(history,()=>history.resolve(view,p,bytes,async()=>{
           if(await history.view(false,await server.inspect())!==view)throw Error(tr("远程已更新，请重新同步"));
           if(await digest(new Uint8Array(await vault.readBinary(file)))!==hash||
              isProtected(vault,path)||this.changed.get(file)!==revision||vault.getAbstractFileByPath(path)!==file||file.path!==path)
             throw Error(tr("本地文件已更新，请再次确认"));
           this.check();
-        });
+        }));
       });
       const now=history.confirmedView();
       if(now.missing.has(p)||now.hashes.get(p)!==hash||signature(now,p)?.startsWith("case:"))throw Error(tr("发布时产生了新冲突，请重新同步"));
@@ -567,7 +582,7 @@ export default class Sync extends Plugin {
     try{
       const first=await batches.next();
       if(!first.done||(view.tips.length>1&&!view.missing.size&&!view.conflicts.size&&!stats.conflicts)){
-        await server.exclusive(false,async names=>{
+        await this.trackUploads(history,()=>server.exclusive(false,async names=>{
           const unchanged=async(list:string[])=>{
             check();
             if(await history.view(true,list)!==view)throw new RemoteChanged(tr("远程版本已变化，请重新同步"));
@@ -579,7 +594,7 @@ export default class Sync extends Plugin {
           await unchanged(await server.inspect());
           check();
           await history.publishStaged(view,head);
-        });
+        }));
         this.published=true;
         confirmed=history.confirmedView();
       }
@@ -626,7 +641,7 @@ export default class Sync extends Plugin {
        changed||pending!==(this.state.maintenance?.pending??false)||
        JSON.stringify(this.state.tips)!==JSON.stringify(tips)||
        this.baseChanged(base)){
-      const state={schema:1,maintenance:{checked:this.state.maintenance?.checked??0,pending},logLimit:this.logLimit,config:c,base:[...base],tips,
+      const state={schema:1,orphans:this.state.orphans,maintenance:{checked:this.state.maintenance?.checked??0,pending},logLimit:this.logLimit,config:c,base:[...base],tips,
         profiles:{...this.state.profiles,[this.profileKey]:learned}};
       this.state=state;
       await this.store(state);

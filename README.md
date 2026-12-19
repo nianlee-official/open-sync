@@ -37,6 +37,8 @@ After 30 seconds the plugin reports a timeout. The device may still be sending a
 
 A writer’s `write-*.busy` marker blocks cleanup. A `gc-*.busy` marker blocks both writes and cleanup. The plugin keeps its marker until outstanding requests finish and it can confirm that the changes are no longer pending. If the app is killed or the outcome is unknown, a marker can remain indefinitely. **Do not delete markers or packs by hand.** Full sync cannot clear a leftover marker. If the busy warning persists, pause sync on all devices, back up each vault separately and ask the server administrator to check pending operations and server logs.
 
+After an upload fails, this device records the hashes of attachment blocks that WebDAV confirmed as newly created (HTTP 201) and that passed read-back verification. After a successful sync with a single remote tip, automatic cleanup checks the remote history and block contents before removing unused blocks. Older leftovers and uploads interrupted before the device saved this evidence can remain.
+
 Mobile support has been tested in isolated simulations only. WebDAV method forwarding, redirects, TLS, memory use, key storage, file permissions and background behavior still need testing on physical devices. Mobile responses are buffered by the host before the 8 MiB size check.
 
 ## Scope and conflicts
