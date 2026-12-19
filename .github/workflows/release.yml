@@ -23,7 +23,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
-      - name: Check version and package the plugin
+      - name: Check version and plugin assets
         working-directory: dist
         run: |
           version=$(node -p 'require("./open-sync/manifest.json").version')
@@ -32,13 +32,12 @@ jobs:
             exit 1
           fi
           node --check open-sync/main.js
-          zip -q open-sync.zip open-sync/main.js open-sync/manifest.json
-          unzip -t open-sync.zip
+          test -s open-sync/styles.css
       - uses: actions/upload-artifact@v4
         if: github.ref_type == 'tag'
         with:
           name: plugin
-          path: dist/
+          path: dist/open-sync/
           if-no-files-found: error
           retention-days: 1
 
@@ -49,10 +48,20 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/download-artifact@v4
         with:
           name: plugin
+          path: open-sync
+      - name: Attest the release files
+        uses: actions/attest@v4
+        with:
+          subject-path: |
+            open-sync/main.js
+            open-sync/manifest.json
+            open-sync/styles.css
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -60,4 +69,4 @@ jobs:
           gh release create "$GITHUB_REF_NAME" \
             --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "Open Sync $GITHUB_REF_NAME" --generate-notes \
-            open-sync/main.js open-sync/manifest.json open-sync.zip
+            open-sync/main.js open-sync/manifest.json open-sync/styles.css

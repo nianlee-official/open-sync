@@ -1,0 +1,28 @@
+.open-sync-log {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 55vh;
+  overflow: auto;
+  user-select: text;
+  font-size: var(--font-ui-small);
+}
+
+.open-sync-deletions {
+  max-height: 35vh;
+  overflow: auto;
+}
+
+.open-sync-setting,
+.open-sync-setting .setting-item-control {
+  align-items: center;
+}
+
+.open-sync-setting .setting-item-info {
+  align-self: center;
+}
+
+.is-mobile .open-sync-setting,
+.is-mobile .open-sync-setting .setting-item-control {
+  flex-wrap: wrap;
+  max-width: 100%;
+}

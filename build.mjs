@@ -14,7 +14,8 @@ await build({
   format: "cjs",
   target: "es2020",
   supported: { "dynamic-import": false },
-  external: ["obsidian", "node:http", "node:https", "node:timers"],
+  external: ["obsidian", "node:http", "node:https"],
   outfile: "dist/open-sync/main.js",
 });
 await copyFile("manifest.json", "dist/open-sync/manifest.json");
+await copyFile("styles.css", "dist/open-sync/styles.css");

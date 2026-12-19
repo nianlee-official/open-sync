@@ -1,5 +1,5 @@
 import {tr} from "./i18n.ts";
-import {Notice,TFile,type Vault} from "obsidian";
+import {Notice,TFile,type FileManager,type Vault} from "obsidian";
 import {parallel} from "./pool.ts";
 import {MAX_FILE} from "./blocks.ts";
 import {validPath,type View,type Batch,type Files} from "./history.ts";
@@ -84,12 +84,12 @@ export async function* uploadBatches(files:AsyncIterable<[string,Bytes]>,removed
 }
 
 type LocalContext={
-  vault:Vault;protectedPath:(p:string)=>boolean;view:View;base:Map<string,string>;
+  vault:Vault;fileManager:FileManager;protectedPath:(p:string)=>boolean;view:View;base:Map<string,string>;
   clean:Map<string,string>;changed:WeakMap<TFile,number>;conflicts:Map<string,string>;
   revision:()=>number;check:()=>void;detail:(kind:string,path:string,reason?:string)=>void;
   approval?:string;
 };
-export async function planLocal({vault,protectedPath,view,base,clean,changed,conflicts,
+export async function planLocal({vault,fileManager,protectedPath,view,base,clean,changed,conflicts,
     revision,check,detail,approval}:LocalContext){
   const removed=new Set<string>(),caseTargets=new Map<string,string>();
   const stats={deleted:0,up:0,down:0,conflicts:0,skipped:0};
@@ -218,7 +218,9 @@ export async function planLocal({vault,protectedPath,view,base,clean,changed,con
         throw Error(tr("改名前文件已变化，请重新同步：")+old);
       await vault.rename(file,target);
       local.delete(old);
-      local.set(target,vault.getAbstractFileByPath(target) as TFile);
+      const renamedFile=vault.getAbstractFileByPath(target);
+      if(!(renamedFile instanceof TFile))throw Error(tr("改名前文件已变化，请重新同步：")+target);
+      local.set(target,renamedFile);
       base.set(target,base.get(old)!);
       base.delete(old);
       detail(tr("改名"),old,target);
@@ -292,7 +294,7 @@ export async function planLocal({vault,protectedPath,view,base,clean,changed,con
           check();
           if(!isCurrent(f,path,version)||!same(current,bytes!))
             throw Error(tr("删除前文件已变化，请重新同步：")+path);
-          await vault.delete(f);
+          if(!await fileManager.trashFile(f))throw Error(tr("本地删除失败：")+path);
           base.delete(p);
           stats.deleted++;
           detail(tr("本地删除"),path,tr("远程已删除，本地内容未改动"));

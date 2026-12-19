@@ -21,8 +21,8 @@ Open Sync stores files in content-addressed packs. It can reuse unchanged blocks
 
 ## Manual installation
 
-1. Download `open-sync.zip` from [Releases](https://github.com/nianlee-official/open-sync/releases).
-2. Place the folder or extract the archive in the vault’s `.obsidian/plugins/` directory. On Android and iOS, use a file manager or transfer tool that can access the vault’s hidden configuration folder. Check that `open-sync/main.js` and `open-sync/manifest.json` are directly inside it.
+1. Download `main.js`, `manifest.json` and `styles.css` from the same [release](https://github.com/nianlee-official/open-sync/releases).
+2. Place all three files directly in `.obsidian/plugins/open-sync/` inside the vault. On mobile, use a file manager that can access hidden folders.
 3. Restart Obsidian and enable **Open Sync** under **Settings → Community plugins**.
 
 ## S3 setup
@@ -61,7 +61,7 @@ After an upload fails, this device records the hashes of attachment blocks that 
 Mobile support has been tested in isolated simulations only. S3 signature headers, WebDAV method forwarding, redirects, TLS, memory use, key storage, file permissions and background behavior still need testing on physical devices. Mobile responses are buffered by the host before the 8 MiB size check.
 
 ## Scope and conflicts
-
+Each sync lists vault file paths through Obsidian to detect additions, renames and deletions. It syncs the vault root and subfolders, skipping hidden paths, the Obsidian configuration directory and files larger than 16 MiB. Local deletions follow your Obsidian deletion preference. Logs include file names and stay on the device.
 The plugin syncs the vault root, including subfolders. It skips hidden paths, the Obsidian configuration directory and files larger than 16 MiB. Check the local log for skipped paths. Logs include file names and stay on the device.
 
 If a large batch of deletions would reach the server, the automatic run stops. Run **Sync now** to review the list. Check the proposed paths and vault access before confirming.

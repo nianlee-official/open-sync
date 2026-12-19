@@ -4,7 +4,9 @@ import {mobileTransport,type MobileOwner} from "./transport.ts";
 import {Platform,requestUrl,getLanguage,Modal,Plugin,Notice,Setting,TFile} from "obsidian";
 import {SyncReport,readLog,saveLog,retention,showLog} from "./log.ts";
 import {digest,utf8} from "./dav.ts";
-import {initial,type Profile} from "./adaptive.ts";
+import {isState,type State} from "./state.ts";
+import {record} from "./validation.ts";
+import {initial} from "./adaptive.ts";
 import {BulkDelete,planLocal,signature,uploadBatches} from "./local.ts";
 import {expire,cancel} from "./timers.ts";
 import {validPath,type History} from "./history.ts";
@@ -22,7 +24,6 @@ type Warm={timer:ReturnType<typeof expire>,target:string,data:ReturnType<History
 type Owner=MobileOwner & {warm?:Warm,active?:Sync,pending?:Promise<void>};
 const isProtected=(vault:Plugin["app"]["vault"],path:string)=>
   (path.toLowerCase()+"/").startsWith(vault.configDir.toLowerCase()+"/");
-type State={orphans?:string[],maintenance?:{checked:number,pending:boolean},logLimit?:number,config:Config,base:[string,string][],tips:string[],profiles?:Record<string,Profile>};
 // SecretStorage limits the entire ID, including the prefix, to 64 characters.
 const secret=async(c:Config)=>{
   const root=validate(c);
@@ -107,9 +108,9 @@ export default class Sync extends Plugin {
     setLanguage(getLanguage?.()??"zh");
     if(mobile&&(typeof document==="undefined"||typeof window==="undefined"||
         typeof window.setInterval!=="function"||typeof window.clearInterval!=="function"||
-        !globalThis.crypto?.subtle?.digest||!globalThis.crypto.getRandomValues||
+        typeof crypto==="undefined"||!crypto.subtle?.digest||!crypto.getRandomValues||
         typeof TextEncoder==="undefined"||typeof TextDecoder==="undefined"||typeof DOMParser==="undefined"||
-        typeof requestUrl!=="function"||typeof btoa!=="function"||typeof setTimeout!=="function"||typeof clearTimeout!=="function"))
+        typeof requestUrl!=="function"||typeof btoa!=="function"||typeof window.setTimeout!=="function"||typeof window.clearTimeout!=="function"))
       throw Error(tr("移动环境缺少同步所需的接口"));
     this.manifest.description=tr("通过 WebDAV 或 S3 双向同步笔记和附件。");
     // The vault survives module reloads. Drain a save that already entered Obsidian.
@@ -119,7 +120,7 @@ export default class Sync extends Plugin {
     await this.owner.pending;
     if(!this.alive())return;
     const adapter=this.app.vault.adapter;
-    let saved;
+    let saved:unknown;
     try{
       if(await adapter.stat(this.dataPath)){
         saved=JSON.parse(await adapter.read(this.dataPath));
@@ -128,13 +129,9 @@ export default class Sync extends Plugin {
     }catch{throw Error(tr("读取或解析 Open Sync 同步状态失败，已停止加载以保护同步基准"))}
     if(!this.alive())return;
     this.state.config={...defaults,remote:this.app.vault.getName().normalize("NFC")};
-    if(saved?.schema===1&&saved.config?.url===""&&saved.logLimit){
+    if(record(saved)&&saved.schema===1&&record(saved.config)&&saved.config.url===""&&typeof saved.logLimit==="number"){
       this.state.logLimit=retention(saved.logLimit);
-    }else if(saved!=null&&saved.schema===1&&saved.config?.remote&&
-      (saved.orphans===undefined||(Array.isArray(saved.orphans)&&saved.orphans.every((h:unknown)=>typeof h==="string"&&/^[a-f0-9]{64}$/.test(h))))&&
-      Array.isArray(saved.base)&&Array.isArray(saved.tips)&&
-      (saved.maintenance===undefined||(typeof saved.maintenance?.pending==="boolean"&&
-        Number.isSafeInteger(saved.maintenance.checked)&&saved.maintenance.checked>=-1))){
+    }else if(isState(saved)){
       try{
         this.profileKey=await secret(saved.config);
         this.state=saved;
@@ -183,10 +180,11 @@ export default class Sync extends Plugin {
     }});
     this.addRibbonIcon("refresh-cw",tr("Open Sync · 立即同步"),()=>this.run());
     if(mobile){
-      this.hidden=document.hidden;
-      this.registerDomEvent(document,"visibilitychange",()=>{
-        if(!this.alive()||this.hidden===document.hidden)return;
-        this.hidden=document.hidden;
+      const doc=activeDocument;
+      this.hidden=doc.hidden;
+      this.registerDomEvent(doc,"visibilitychange",()=>{
+        if(!this.alive()||this.hidden===doc.hidden)return;
+        this.hidden=doc.hidden;
         this.scheduleAutoSync();
         if(this.hidden)return;
         // Files may have changed while the host suspended vault events.
@@ -221,7 +219,6 @@ export default class Sync extends Plugin {
     if(data&&server){
       const tags=server.validators;
       const timer=expire(()=>{if(owner.warm?.timer===timer)owner.warm=undefined},30000);
-      timer.unref?.();
       owner.warm={target:this.target(),data,tags,timer};
     }
   }
@@ -455,7 +452,7 @@ export default class Sync extends Plugin {
       if(this.published){
         for(let i=0;i<2;i++){
           this.check();
-          const server=this.server!,history=server.history;
+          const server=this.server,history=server.history;
           const before=history.confirmedView(),after=await history.view(false,await server.markers());
           if(before===after&&after.tips.length===1)break;
           if(after.missing.size)break;
@@ -465,7 +462,8 @@ export default class Sync extends Plugin {
           result.deleted+=more.deleted;
           result.skipped=Math.max(result.skipped,more.skipped);
           result.conflicts=more.conflicts;
-          if(!this.server!.history.confirmedView().conflicts.size&&this.server!.history.confirmedView().tips.length===1)break;
+          const current=this.server.history.confirmedView();
+          if(!current.conflicts.size&&current.tips.length===1)break;
         }
       }
       summary=tr("上传 ")+result.up+tr("，下载 ")+result.down+tr("，冲突 ")+result.conflicts+tr("，跳过 ")+result.skipped+
@@ -483,14 +481,15 @@ export default class Sync extends Plugin {
         const dialog=new Modal(this.app);
         dialog.titleEl.setText(tr("确认删除远端 ")+e.paths.length+tr(" 个文件？"));
         dialog.contentEl.createEl("p",{text:tr("其他设备同步后也会删除未修改的对应文件。请确认本地目录可正常访问。插件不会保留副本。")});
-        const list=dialog.contentEl.createEl("pre",{text:e.paths.join("\n")});
-        list.style.maxHeight="35vh";
-        list.style.overflow="auto";
-        new Setting(dialog.contentEl).addButton(b=>b.setButtonText(tr("确认删除并同步")).setWarning().onClick(()=>{
-          dialog.close();
-          if(this.state.config!==config||this.busy){new Notice(tr("请重新同步并核对删除范围"));return}
-          void this.run(false,true,e.token);
-        }));
+        dialog.contentEl.createEl("pre",{cls:"open-sync-deletions",text:e.paths.join("\n")});
+        new Setting(dialog.contentEl).addButton(b=>{
+          b.setDestructive?.();
+          b.setButtonText(tr("确认删除并同步")).onClick(()=>{
+            dialog.close();
+            if(this.state.config!==config||this.busy){new Notice(tr("请重新同步并核对删除范围"));return}
+            void this.run(false,true,e.token);
+          });
+        });
         dialog.open();
       }
       const code=message(e).match(/HTTP\s+\d{3}\b/i)?.[0];
@@ -589,7 +588,6 @@ export default class Sync extends Plugin {
       this.lastScan=Date.now();
     }
     const vault=this.app.vault;
-    const c=this.state.config;
     const protectedPath=(p:string)=>isProtected(vault,p);
     const base=new Map(this.state.base);
     const check=()=>this.check();
@@ -607,7 +605,7 @@ export default class Sync extends Plugin {
     check();
     const startRevision=this.revision;
     const {removed,verifyDeletes,applyLocal,hashes,stamps,stats,needsCleanup}=await planLocal({
-      vault,protectedPath,view,base,clean:this.clean,changed:this.changed,
+      vault,fileManager:this.app.fileManager,protectedPath,view,base,clean:this.clean,changed:this.changed,
       conflicts:this.conflicts,revision:()=>this.revision,check,detail:report.detail,approval
     });
     check();

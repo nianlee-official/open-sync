@@ -5,9 +5,9 @@ export type Limits={upload:number,download:number};
 export type Profile=Limits&{requests?:number};
 export const maximum:Limits={upload:8,download:12};
 export const initial:Limits={upload:3,download:4};
-const clock=()=>globalThis.performance?.now()??Date.now();
+const clock=()=>performance.now();
 const pressure=()=>{
-  const heap=(globalThis.performance as (Performance & {memory?:{usedJSHeapSize:number,jsHeapSizeLimit:number}})|undefined)?.memory;
+  const heap=(performance as (Performance & {memory?:{usedJSHeapSize:number,jsHeapSizeLimit:number}})|undefined)?.memory;
   return !!heap&&heap.usedJSHeapSize>0.8*heap.jsHeapSizeLimit;
 };
 

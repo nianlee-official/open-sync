@@ -1,7 +1,7 @@
 {
   "id": "open-sync",
   "name": "Open Sync",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "minAppVersion": "1.11.4",
   "description": "Sync notes and attachments via WebDAV or S3.",
   "author": "NianLee",

@@ -36,7 +36,7 @@ export class SyncReport{
   note(reason:string){this.notes.add(reason)}
   start=Date.now();
   detail=(kind:string,path:string,reason="")=>{
-    const line=kind+"  "+path.replace(/[\x00-\x1f\u2028\u2029]/g,"�")+(reason?"  ·  "+reason:"");
+    const line=kind+"  "+Array.from(path,ch=>ch.charCodeAt(0)<32||ch==="\u2028"||ch==="\u2029"?"�":ch).join("")+(reason?"  ·  "+reason:"");
     (kind===tr("冲突")||kind===tr("跳过")?this.issues:this.transfers).push(line);
   };
   finish(mode:string,result:string){
@@ -53,8 +53,7 @@ export function showLog(app:App,title:string,lines:string[]){
   const el=dialog.contentEl;
   let filtered=lines,page=0;
   const controls=new Setting(el);
-  const box=el.createEl("div");
-  box.style.cssText="white-space:pre-wrap;overflow-wrap:anywhere;max-height:55vh;overflow:auto;user-select:text;font-size:var(--font-ui-small)";
+  const box=el.createDiv({cls:"open-sync-log"});
   const draw=()=>{
     controls.setName(filtered.length+tr(" 条 · ")+(page+1)+"/"+Math.max(1,Math.ceil(filtered.length/100)));
     box.setText(filtered.slice(page*100,page*100+100).join("\n\n")||tr("暂无记录"));

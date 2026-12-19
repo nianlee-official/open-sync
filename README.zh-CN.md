@@ -21,8 +21,8 @@ Open Sync 是一款 Obsidian 社区插件，通过你自己的 **WebDAV 服务�
 
 ## 手动安装
 
-1. 从 [发布页面](https://github.com/nianlee-official/open-sync/releases) 下载 `open-sync.zip`。
-2. 将插件文件夹复制或解压到仓库的 `.obsidian/plugins/` 目录。Android 和 iOS 上请使用能访问仓库隐藏配置目录的文件管理器或传输工具。确认其中有 `open-sync/main.js` 和 `open-sync/manifest.json`，避免多套一层文件夹。
+1. 从 [发布页面](https://github.com/nianlee-official/open-sync/releases) 下载同一版本的 `main.js`、`manifest.json` 和 `styles.css`。
+2. 在仓库的 `.obsidian/plugins/open-sync/` 目录中放入这三个文件。移动端请使用能访问隐藏配置目录的文件管理器。
 3. 重启 Obsidian，在「设置 → 第三方插件」中启用 **Open Sync**。
 
 ## 配置 S3
@@ -61,7 +61,7 @@ Open Sync 是一款 Obsidian 社区插件，通过你自己的 **WebDAV 服务�
 移动端仅经过隔离模拟测试。S3 签名请求头、WebDAV 方法透传、重定向、TLS、内存占用、系统密钥、文件权限和后台行为仍需真机验证。移动宿主会先完整缓冲响应，插件随后才检查 8 MiB 上限。
 
 ## 同步范围与冲突
-
+每次同步都会枚举 Obsidian 提供的仓库文件路径，以识别新增、改名和删除。插件同步仓库根目录及子目录，跳过隐藏路径、Obsidian 配置目录和超过 16 MiB 的文件。本地删除遵循 Obsidian 的文件删除偏好。日志仅保存在本机，包含文件名和跳过原因。
 插件从仓库根目录同步，包含各级子文件夹。隐藏路径、Obsidian 配置目录和超过 16 MiB 的单个文件会被跳过。日志仅保存在本机，包含文件名和跳过原因。
 
 批量删除触发保护时，自动同步会中止本次操作。请手动同步，核对拟删除路径和仓库访问权限后再确认。

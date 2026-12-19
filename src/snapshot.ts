@@ -1,9 +1,16 @@
+import {record,array,integer,strings,hash,hashes} from "./validation.ts";
 import {tr} from "./i18n.ts";
 import {digest,fresh,json,success,textOf,type Bytes,type Request} from "./dav.ts";
 import {parallel} from "./pool.ts";
 import {pageName} from "./objects.ts";
 import type {View} from "./history.ts";
 export type Snapshot = { gcHeight:number; deleted:string[]; covered:string[]; live:[string,string[]][]; pages?:string[] };
+export function isSnapshot(value:unknown):value is Snapshot{
+  return record(value)&&integer(value.gcHeight)&&value.gcHeight>=0&&
+    strings(value.deleted)&&hashes(value.covered)&&
+    (value.pages===undefined||hashes(value.pages))&&
+    array(value.live)&&value.live.every(pair=>array(pair)&&pair.length===2&&hash(pair[0])&&strings(pair[1]));
+}
 const pageSize=512*1024;
 const pageLimit=256;
 export function buildSnapshot(base:View):Snapshot {
@@ -27,8 +34,8 @@ export async function hydrate(snapshot:Snapshot,send:Request){
     data.set(body,i*pageSize);
     if(i===ids.length-1)end=i*pageSize+body.length;
   });
-  const parsed=JSON.parse(textOf(data.subarray(0,end)));
-  if(!Array.isArray(parsed.live)||!Array.isArray(parsed.covered))throw Error(tr("快照索引无效"));
+  const parsed:unknown=JSON.parse(textOf(data.subarray(0,end)));
+  if(!isSnapshot(parsed)||parsed.pages!==undefined)throw Error(tr("快照索引无效"));
   snapshot.gcHeight=parsed.gcHeight;
   snapshot.deleted=parsed.deleted;
   snapshot.live=parsed.live;snapshot.covered=parsed.covered;

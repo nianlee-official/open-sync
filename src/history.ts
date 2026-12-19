@@ -1,5 +1,6 @@
 import {tr} from "./i18n.ts";
-import {buildSnapshot,encodeSnapshot,hydrate,type Snapshot} from "./snapshot.ts";
+import {array,record,strings,hash,hashes,integer} from "./validation.ts";
+import {isSnapshot,buildSnapshot,encodeSnapshot,hydrate,type Snapshot} from "./snapshot.ts";
 import {hashPattern,indexPattern,tipPattern,recordName,pageName} from "./objects.ts";
 import { createOnly, digest, fresh, json, success, textOf, uid, verifiedPut } from "./dav.ts";
 import type { Bytes, Request } from "./dav.ts";
@@ -41,7 +42,7 @@ export function journal(send: Request, list: Listing) {
 export function validPath(path: string) {
   if (!path || path !== path.normalize("NFC") || path.length > 240 ||
       path.split("/").some(s => !s || s.startsWith(".") || /[. ]$/.test(s) ||
-        /[<>:"|?*\\\x00-\x1f]/.test(s) || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i.test(s))) {
+        /[<>:"|?*\\]/.test(s) || Array.from(s).some(ch=>ch.charCodeAt(0)<32) || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i.test(s))) {
     throw new Error("Non-portable or unsafe path");
   }
 }
@@ -101,32 +102,45 @@ export async function pack(parents: string[], files: Files, base?: View, snapsho
   return { id, bytes, uploads, pages, header };
 }
 
+function isEntry(value:unknown):value is Entry{
+  if(!record(value)||typeof value.path!=="string"||!hash(value.hash)||
+      !integer(value.start)||!integer(value.size)||value.start<0||value.size<0)return false;
+  const layout=value.layout;
+  return layout===undefined||(record(layout)&&hashes(layout.objects)&&array(layout.parts)&&
+    layout.parts.every(part=>array(part)&&part.length===3&&part.every(integer)));
+}
+
+function parseHeader(bytes:Bytes):Header{
+  const data:unknown=JSON.parse(textOf(bytes));
+  if(!record(data)||data.v!==1)throw Error(tr("不支持该数据包版本，仅接受 v1"));
+  const {op,entries,parents,snapshot,removed,caseMerge}=data;
+  if(typeof op!=="string"||!array(entries)||entries.length>128||!entries.every(isEntry)||
+     !hashes(parents)||(snapshot!==undefined&&!isSnapshot(snapshot)))throw Error("Invalid commit");
+  if(removed!==undefined&&(!strings(removed)||removed.length>128))throw Error(tr("删除记录无效"));
+  if(caseMerge!==undefined&&(!strings(caseMerge)||entries.length!==1))throw Error(tr("大小写合并记录无效"));
+  return {v:1,op,entries,parents,snapshot,removed,caseMerge};
+}
+
 export async function unpack(id: string, bytes: Bytes): Promise<Commit> {
   if (bytes.length < 4 || bytes.length > 2 * 1024 * 1024 || await digest(bytes) !== id)
     throw new Error("Commit integrity error");
   const end = new DataView(bytes.buffer, bytes.byteOffset).getUint32(0) + 4;
   if (end > bytes.length) throw new Error("Short commit");
-  const header: Header = JSON.parse(textOf(bytes.subarray(4, end)));
-  if (header.v !== 1) throw Error(tr("不支持该数据包版本，仅接受 v1"));
-  if ( !Array.isArray(header.entries) || header.entries.length > 128 ||
-      !Array.isArray(header.parents) || header.parents.some(p => !hashPattern.test(p)))
-    throw new Error("Invalid commit");
+  const header=parseHeader(bytes.subarray(4,end));
   const files: Files = new Map();
   const names = new Set<string>();
   await parallel(header.entries,4,async e=>{
     validPath(e.path);
-    if (names.has(e.path) || !hashPattern.test(e.hash)) throw Error("Invalid file entry");
+    if (names.has(e.path)) throw Error("Invalid file entry");
     names.add(e.path);
     if (e.layout) return;
-    if (!Number.isSafeInteger(e.start) || !Number.isSafeInteger(e.size) ||
-        e.start < 0 || e.size < 0 || end + e.start + e.size > bytes.length)
+    if (end + e.start + e.size > bytes.length)
       throw new Error("Invalid pack range");
     const data = bytes.subarray(end + e.start, end + e.start + e.size);
     if (await digest(data) !== e.hash) throw new Error("File integrity error");
     files.set(e.path, data);
   });
   if(header.removed!==undefined){
-    if(!Array.isArray(header.removed)||header.removed.length>128)throw Error(tr("删除记录无效"));
     for(const path of header.removed){
       validPath(path);
       if(names.has(path))throw Error(tr("删除记录重复"));
@@ -134,7 +148,6 @@ export async function unpack(id: string, bytes: Bytes): Promise<Commit> {
     }
   }
   if(header.caseMerge!==undefined){
-    if(!Array.isArray(header.caseMerge)||header.entries.length!==1)throw Error(tr("大小写合并记录无效"));
     const selected=header.entries[0]!.path;
     for(const alias of header.caseMerge){
       validPath(alias);

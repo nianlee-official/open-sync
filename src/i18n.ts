@@ -9,6 +9,8 @@ export function tr(key:keyof typeof english):string{
 }
 
 const english={
+  "同步操作":"Sync actions",
+  "本地删除失败：":"Could not remove the local file: ",
   "通过 WebDAV 或 S3 双向同步笔记和附件。":"Sync notes and attachments via WebDAV or S3.",
   "无效的存储类型":"Invalid storage type",
   "请填写 S3 区域和访问密钥 ID":"Enter the S3 region and Access Key ID",

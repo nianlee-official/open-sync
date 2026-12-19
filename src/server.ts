@@ -167,25 +167,25 @@ export function connect(c:Config,password:string,saved?:Profile,createTransport:
     // Await the real registration even if the outer caller has timed out.
     const register=mobile?raw:send;
     success(await register("PUT",prefix+key,new Uint8Array([1])),tr("登记写入"));
-    let completed=false;
+    async function release(){
+      // Never let a late DELETE or tip cross the marker boundary.
+      if(mobile&&!await mobile.drain())throw Error(tr("服务器请求失败"));
+      const remove=()=>once(new URL(prefix+key,root),"DELETE",undefined,undefined,true);
+      success(await gate.run(remove)??await remove(),tr("清除写入标记 ")+token);
+    }
+    let result:T;
     try{
       const names=await markers();
       if(!names.includes(token)||names.some(n=>n!==token&&busyPattern.test(n)
         &&(gc||n.startsWith("gc-"))))throw Error(tr("其他设备正在写入或回收，请稍后重试"));
-      const result=await work(names);
-      completed=true;
-      return result;
-    }finally{
-      // Never let a late DELETE or tip cross the marker boundary. Losing
-      // this process leaves the marker intact; no other instance owns it.
-      const remove=()=>once(new URL(prefix+key,root),"DELETE",undefined,undefined,true);
-      try{
-        if(mobile&&!await mobile.drain())throw Error(tr("服务器请求失败"));
-        success(await gate.run(remove)??await remove(),tr("清除写入标记 ")+token);
-      }catch(error){
-        if(completed)throw error;
-      }
+      result=await work(names);
+    }catch(error){
+      // Keep the original failure if releasing the marker also fails.
+      await release().catch(()=>{});
+      throw error;
     }
+    await release();
+    return result;
   }
   async function inventory(){
     const rows=await list(prefix,"1");

@@ -8,13 +8,18 @@ export type Transport=(user:string,password:string)=>Send & {mobile?:MobileReque
 const maxResponse=8*1024*1024;
 const timeout=30000;
 
-// Direct TypeScript callers use ESM. The desktop bundle loads Node only on demand.
+// Only desktop connections may load Node modules.
 export const desktopTransport:Transport=(user,password)=>{
-  const auth=user?{Authorization:"Basic "+Buffer.from(user+":"+password).toString("base64")}:{};
+  let auth:Record<string,string>|undefined;
   let client:Promise<typeof import("node:http")|typeof import("node:https")>|undefined;
   return async(url,method,body,headers)=>{
     // Each connection is confined to one validated root and protocol.
-    client??=url.protocol==="https:"?import("node:https"):import("node:http");
+    if(!client){
+      const {Platform}=await import("obsidian");
+      if(!Platform.isDesktop)throw Error(tr("服务器请求失败"));
+      auth=user?{Authorization:"Basic "+Buffer.from(user+":"+password).toString("base64")}:{};
+      client=url.protocol==="https:"?import("node:https"):import("node:http");
+    }
     const http=await client;
     return new Promise<Reply>((resolve,reject)=>{
       const req=http.request(url,{method,headers:{...auth,...headers,
