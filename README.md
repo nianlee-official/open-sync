@@ -2,17 +2,24 @@
 
 [简体中文](README.zh-CN.md) · [Download the latest release](https://github.com/nianlee-official/remote-sync/releases/latest)
 
-Sync notes and attachments using **WebDAV or S3 on desktop, Android and iOS**. Sync manually or automatically while Obsidian is open. The plugin follows Obsidian’s language setting and supports English and Chinese.
+Remote Sync is a community plugin for Obsidian that syncs notes and attachments both ways through your own **WebDAV server or S3-compatible storage**. Sync manually or automatically on desktop, Android and iOS. If two devices edit the same file, sync pauses for that file so you can choose which version to keep.
 
 Remote Sync stores files in content-addressed packs. It can reuse unchanged blocks when an attachment changes. The remote directory is a private sync store, not a folder of Markdown files you can edit directly.
 
+## Network access and privacy
+
+- Remote Sync is free and requires no account with the plugin developer. You need access to a WebDAV server or S3 bucket. Your provider may require an account and charge for storage, requests or data transfer.
+- Connection tests list the configured remote folder. Manual and automatic sync send file contents, paths, hashes and sync history to the configured storage service. Cleanup removes unused objects there.
+- The plugin sends no analytics or telemetry. Sync logs stay in the vault and may include file names. The plugin does not access files outside the vault.
+
 ## Before you start
 
+- The plugin follows Obsidian’s language setting and supports English and Chinese.
 - Use Obsidian 1.11.4 or later. For WebDAV, use an account that can list, read, create and delete files and directories.
 - Use HTTPS. HTTP is allowed and exposes credentials and content in transit. Remote Sync does not provide end-to-end encryption. On mobile, use a trusted final URL without redirects. The host may follow redirects before the plugin can check where your credentials go.
 - **Back up your vault first.** Deleting a synced file also deletes unchanged copies on other devices. The plugin does not keep recovery copies. It periodically removes unreferenced data.
 
-## Install
+## Manual installation
 
 1. Download `remote-sync.zip` from [Releases](https://github.com/nianlee-official/remote-sync/releases). Android and iOS require Remote Sync 1.1.0 or later.
 2. Place the folder or extract the archive in the vault’s `.obsidian/plugins/` directory. On Android and iOS, use a file manager or transfer tool that can access the vault’s hidden configuration folder. Check that `remote-sync/main.js` and `remote-sync/manifest.json` are directly inside it.
@@ -60,6 +67,10 @@ The plugin syncs the vault root, including subfolders. It skips hidden paths, th
 If a large batch of deletions would reach the server, the automatic run stops. Run **Sync now** to review the list. Check the proposed paths and vault access before confirming.
 
 If one device deletes a file while another edits it, the edit survives. If both devices edit it, sync pauses for that file. Compare the copies and save the version you want locally. With that file open, run **Overwrite remote file with current file** from the command palette, then sync the other device. This overwrites the remote version.
+
+## Support
+
+[Report a problem on GitHub](https://github.com/nianlee-official/remote-sync/issues). Include the plugin version, Obsidian version, platform, storage type and steps to reproduce. Remove credentials, private URLs, file names and note contents from logs or screenshots before sharing.
 
 ## Build from source
 
